@@ -266,7 +266,7 @@ Known live-use issues to prioritize:
 **RECENTLY SHIPPED: OpenAI Realtime STT backend + backend auto-restart**
 
 Mac Yappatron now has a third STT backend: **OpenAI Realtime** using
-`gpt-realtime-whisper`. The backend is selectable from the menu bar,
+`gpt-live-transcribe`. The backend is selectable from the menu bar,
 uses the same `STTProvider` interface as Deepgram and Local, stores its
 API key in app preferences under `apiKey_OpenAI Realtime`, and returns
 punctuated text so dual-pass refinement stays local-only.
@@ -275,7 +275,10 @@ Important implementation detail: OpenAI realtime transcription WebSocket
 sessions must connect with `wss://api.openai.com/v1/realtime?intent=transcription`.
 Do **not** pass a `model` query parameter on the WebSocket URL for this
 mode. The transcription model is configured inside `session.update` at
-`audio.input.transcription.model = "gpt-realtime-whisper"`. Opening a
+`audio.input.transcription.model = "gpt-live-transcribe"`. The model's
+English hint uses `languages = ["en"]`; `gpt-live-transcribe` does not
+accept the previous singular `language` field. The transcription delay is
+`minimal` because Yappatron prioritizes immediate partial text. Opening a
 regular realtime session and sending a transcription session update
 fails with `Passing a transcription session update event to a realtime
 session is not allowed`.
@@ -284,7 +287,7 @@ Shipped behavior:
 - Adds `OpenAIRealtimeSTTProvider` with 16kHz Float32 capture to 24kHz
   mono PCM16 conversion for the Realtime API.
 - Streams audio via `input_audio_buffer.append` and manually commits on
-  local silence / explicit utterance finish because `gpt-realtime-whisper`
+  local silence / explicit utterance finish because `gpt-live-transcribe`
   transcription sessions require manual commits when turn detection is
   null.
 - Treats transcript deltas as locked append-only text so the existing
