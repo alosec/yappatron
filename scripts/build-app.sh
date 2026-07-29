@@ -10,6 +10,12 @@ BUILD_DIR="$PROJECT_ROOT/build"
 APP_BUNDLE="$BUILD_DIR/Yappatron.app"
 SIGNING_IDENTITY="${YAPPATRON_SIGNING_IDENTITY:-}"
 
+sign_for_local_use() {
+    echo "Using the standard local ad-hoc signature."
+    echo "Warning: Accessibility permission may need approval again after a binary rebuild."
+    codesign --force --deep --sign - "$APP_BUNDLE"
+}
+
 echo "Building Yappatron Swift package..."
 cd "$SWIFT_PKG"
 swift build -c release
@@ -30,6 +36,11 @@ if [ -f "$SWIFT_PKG/Sources/Resources/AppIcon.icns" ]; then
     cp "$SWIFT_PKG/Sources/Resources/AppIcon.icns" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 fi
 
+# This is a locally compiled bundle. Do not carry stale execution-policy
+# metadata forward from a previously rejected development signature.
+xattr -dr com.apple.quarantine "$APP_BUNDLE" 2>/dev/null || true
+xattr -dr com.apple.provenance "$APP_BUNDLE" 2>/dev/null || true
+
 if [ -z "$SIGNING_IDENTITY" ] && command -v security >/dev/null 2>&1; then
     SIGNING_IDENTITY="$(
         security find-identity -v -p codesigning 2>/dev/null |
@@ -38,15 +49,21 @@ if [ -z "$SIGNING_IDENTITY" ] && command -v security >/dev/null 2>&1; then
 fi
 
 if [ -z "$SIGNING_IDENTITY" ]; then
-    SIGNING_IDENTITY="-"
-    echo "Warning: no code-signing identity found; using an ad-hoc signature."
-    echo "         macOS may ask for Accessibility permission again after rebuilds."
+    echo "Warning: no code-signing identity found in Keychain."
+    sign_for_local_use
 else
-    echo "Using stable code-signing identity: $SIGNING_IDENTITY"
+    echo "Trying code-signing identity: $SIGNING_IDENTITY"
+    codesign --force --deep --sign "$SIGNING_IDENTITY" "$APP_BUNDLE"
+
+    if ! GATEKEEPER_RESULT="$(spctl --assess --type execute --verbose=2 "$APP_BUNDLE" 2>&1)"; then
+        echo "Warning: Gatekeeper rejected that identity:"
+        echo "         $GATEKEEPER_RESULT"
+        echo "         Falling back before launch so macOS does not block the app."
+        sign_for_local_use
+    fi
 fi
 
-echo "Signing the bundle..."
-codesign --force --deep --sign "$SIGNING_IDENTITY" "$APP_BUNDLE"
+echo "Verifying the signed bundle..."
 codesign --verify --deep --strict "$APP_BUNDLE"
 
 echo "Designated requirement:"
@@ -56,4 +73,4 @@ echo ""
 echo "✓ Yappatron.app built successfully at: $APP_BUNDLE"
 echo ""
 echo "To install: cp -r '$APP_BUNDLE' /Applications/"
-echo "To run: open -a '$APP_BUNDLE'"
+echo "To install and launch safely: '$SCRIPT_DIR/run-dev.sh'"

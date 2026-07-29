@@ -1,6 +1,6 @@
 #!/bin/bash
 # Build and run Yappatron as a proper .app bundle
-# This ensures permissions stick across rebuilds
+# Uses a stable install path and refuses rejected signatures or wrong binaries.
 
 set -euo pipefail
 
@@ -8,6 +8,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 APP_BUNDLE="$PROJECT_ROOT/build/Yappatron.app"
 INSTALL_PATH="/Applications/Yappatron.app"
+LOCAL_JOB_LABEL="com.yappatron.app.local"
 
 wait_for_yappatron_to_stop() {
     for _ in {1..50}; do
@@ -31,6 +32,19 @@ stop_running_yappatron() {
 
     pkill -TERM -x Yappatron || true
     wait_for_yappatron_to_stop
+    launchctl remove "$LOCAL_JOB_LABEL" 2>/dev/null || true
+}
+
+launch_yappatron_bundle() {
+    local bundle_path="$1"
+    local executable_path="$bundle_path/Contents/MacOS/Yappatron"
+
+    if codesign -dv --verbose=4 "$bundle_path" 2>&1 | grep -q 'Signature=adhoc'; then
+        launchctl remove "$LOCAL_JOB_LABEL" 2>/dev/null || true
+        launchctl submit -l "$LOCAL_JOB_LABEL" -- "$executable_path"
+    else
+        open "$bundle_path"
+    fi
 }
 
 BACKUP_DIR=""
@@ -49,7 +63,7 @@ rollback_install() {
 
     if [ -n "$BACKUP_PATH" ] && [ -d "$BACKUP_PATH" ] && [ ! -e "$INSTALL_PATH" ]; then
         mv "$BACKUP_PATH" "$INSTALL_PATH"
-        open "$INSTALL_PATH" || true
+        launch_yappatron_bundle "$INSTALL_PATH" || true
         echo "The previous Yappatron bundle was restored." >&2
     fi
 
@@ -98,8 +112,20 @@ if ! codesign --verify --deep --strict "$INSTALL_PATH"; then
     rollback_install 1
 fi
 
+HOST_ARCHITECTURE="$(uname -m)"
+INSTALLED_EXECUTABLE="$INSTALL_PATH/Contents/MacOS/Yappatron"
+if ! lipo "$INSTALLED_EXECUTABLE" -verify_arch "$HOST_ARCHITECTURE"; then
+    echo "Error: installed Yappatron does not support this Mac's $HOST_ARCHITECTURE architecture." >&2
+    rollback_install 1
+fi
+
+LAUNCH_SERVICES_REGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+if [ -x "$LAUNCH_SERVICES_REGISTER" ]; then
+    "$LAUNCH_SERVICES_REGISTER" -f "$INSTALL_PATH"
+fi
+
 echo "Launching Yappatron..."
-open "$INSTALL_PATH"
+launch_yappatron_bundle "$INSTALL_PATH"
 
 for _ in {1..100}; do
     if pgrep -x Yappatron >/dev/null 2>&1; then
@@ -124,7 +150,7 @@ if [ -z "$RUNNING_PID" ] || [ "$PROCESS_COUNT" != "1" ]; then
 fi
 
 RUNNING_EXECUTABLE="$(ps -p "$RUNNING_PID" -o command=)"
-EXPECTED_EXECUTABLE="$INSTALL_PATH/Contents/MacOS/Yappatron"
+EXPECTED_EXECUTABLE="$INSTALLED_EXECUTABLE"
 if [ "$RUNNING_EXECUTABLE" != "$EXPECTED_EXECUTABLE" ]; then
     echo "Error: Yappatron launched from an unexpected bundle: $RUNNING_EXECUTABLE" >&2
     rollback_install 1
@@ -138,7 +164,7 @@ echo "✓ Yappatron is now running from /Applications/Yappatron.app"
 echo "✓ Running PID: $RUNNING_PID"
 echo "✓ Previous bundle backup: $BACKUP_PATH"
 echo ""
-echo "On the first stable-signed install only:"
+echo "On the first install, or after an ad-hoc binary changes:"
 echo "1. Grant microphone permission when prompted."
 echo "2. Enable Yappatron in System Settings > Privacy & Security > Accessibility."
 echo "3. Yappatron will relaunch itself when Accessibility permission becomes active."

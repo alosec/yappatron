@@ -1487,17 +1487,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         task.executableURL = URL(fileURLWithPath: "/bin/sh")
 
         var environment = ProcessInfo.processInfo.environment
-        let appURL = Bundle.main.bundleURL
-
-        if appURL.pathExtension == "app" {
-            environment["YAPPATRON_RELAUNCH_APP"] = appURL.path
-            task.arguments = ["-c", "sleep 0.6; /usr/bin/open -n \"$YAPPATRON_RELAUNCH_APP\""]
-        } else if let executableURL = Bundle.main.executableURL {
-            environment["YAPPATRON_RELAUNCH_EXECUTABLE"] = executableURL.path
-            task.arguments = ["-c", "sleep 0.6; \"$YAPPATRON_RELAUNCH_EXECUTABLE\" >/dev/null 2>&1 &"]
-        } else {
+        guard let executableURL = Bundle.main.executableURL else {
             return false
         }
+        environment["YAPPATRON_RELAUNCH_EXECUTABLE"] = executableURL.path
+        task.arguments = [
+            "-c",
+            "sleep 0.6; /bin/launchctl remove com.yappatron.app.local >/dev/null 2>&1 || true; /bin/launchctl submit -l com.yappatron.app.local -- \"$YAPPATRON_RELAUNCH_EXECUTABLE\""
+        ]
 
         task.environment = environment
 
