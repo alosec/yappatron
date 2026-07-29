@@ -1389,7 +1389,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     private func showManualRestartAlert(for backend: STTBackend) {
         let alert = NSAlert()
         alert.messageText = "Restart Required"
-        alert.informativeText = "Switched to \(backend.rawValue), but Yappatron could not relaunch itself. Please quit and reopen Yappatron for the change to take effect."
+        alert.informativeText = "Switched to \(backend.displayName), but Yappatron could not relaunch itself. Please quit and reopen Yappatron for the change to take effect."
         alert.alertStyle = .warning
         alert.addButton(withTitle: "OK")
         alert.runModal()
@@ -1405,7 +1405,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
 
     private func promptForAPIKey(backend: STTBackend, completion: ((Bool) -> Void)?) {
         let alert = NSAlert()
-        alert.messageText = "Enter \(backend.rawValue) API Key"
+        alert.messageText = "Enter \(backend.displayName) API Key"
         alert.informativeText = "Your API key is stored in app preferences."
         alert.alertStyle = .informational
         alert.addButton(withTitle: "Save")
@@ -1485,7 +1485,7 @@ struct SettingsView: View {
             Section("About") {
                 Text("Yappatron")
                     .font(.headline)
-                Text("Voice dictation powered by Nemotron, Deepgram, and OpenAI Realtime")
+                Text("Voice dictation powered by Nemotron, Deepgram, and OpenAI Live Transcribe")
                     .foregroundStyle(.secondary)
             }
 

@@ -43,7 +43,7 @@ rewritten end to end:
 - **Model:** NVIDIA **Nemotron Speech Streaming 0.6B** via FluidAudio's
   `StreamingNemotronAsrManager`, 160ms cache-aware chunks, on the Neural
   Engine. Punctuates + capitalizes **inline as it streams** — no second
-  pass. Live-tested as "extremely good," close to the OpenAI Realtime
+  pass. Live-tested as "extremely good," close to the OpenAI Live Transcribe
   feel the user loves, fully local.
 - **VAD gate:** FluidAudio **Silero neural VAD** (`VadManager`, streaming
   `processStreamingChunk`, threshold 0.85). Nemotron fed silence
@@ -263,12 +263,13 @@ Known live-use issues to prioritize:
 - Robustness matters more than new features until the delivery path is
   hard to lose data through.
 
-**RECENTLY SHIPPED: OpenAI Realtime STT backend + backend auto-restart**
+**RECENTLY SHIPPED: OpenAI Live Transcribe STT backend + backend auto-restart**
 
-Mac Yappatron now has a third STT backend: **OpenAI Realtime** using
+Mac Yappatron now has a third STT backend: **OpenAI Live Transcribe** using
 `gpt-live-transcribe`. The backend is selectable from the menu bar,
 uses the same `STTProvider` interface as Deepgram and Local, stores its
-API key in app preferences under `apiKey_OpenAI Realtime`, and returns
+API key in app preferences under the legacy-stable
+`apiKey_OpenAI Realtime` key, and returns
 punctuated text so dual-pass refinement stays local-only.
 
 Important implementation detail: OpenAI realtime transcription WebSocket
@@ -293,7 +294,7 @@ Shipped behavior:
 - Treats transcript deltas as locked append-only text so the existing
   cloud typing path types live text instead of waiting for final
   completion.
-- Adds **Set OpenAI API Key...** and **OpenAI Realtime** backend menu
+- Adds **Set OpenAI API Key...** and **OpenAI Live Transcribe** backend menu
   entries.
 - Backend changes now auto-restart Yappatron. This is still a restart,
   not true hot-swap.
@@ -305,7 +306,7 @@ Validation:
 - `./scripts/build-app.sh`
 - Direct WebSocket smoke test against the stored key returned
   `session.updated` with the corrected transcription-intent URL.
-- Live user test succeeded; OpenAI Realtime transcribed speech through
+- Live user test succeeded; OpenAI Live Transcribe transcribed speech through
   the installed app.
 
 **RECENTLY SHIPPED: Input focus locking + UX hardening**

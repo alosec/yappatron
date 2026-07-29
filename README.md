@@ -7,7 +7,7 @@ Open-source voice dictation for macOS. Use always-on listening or configurable p
 Yappatron is a voice dictation app that:
 
 - **🎙️ Streams in real-time** — Characters appear as you speak with cloud or local STT
-- **☁️ Cloud STT** — OpenAI Realtime (`gpt-live-transcribe`) and Deepgram Nova-3
+- **☁️ Cloud STT** — OpenAI Live Transcribe (`gpt-live-transcribe`) and Deepgram Nova-3
 - **🏠 Local STT** — Optional macOS 14+ build mode via Nemotron/Qwen3 (Neural Engine, nothing leaves your machine)
 - **🎨 Beautiful visualizations** — Psychedelic orb animations respond to your voice
 - **⚡ Hands-free operation** — Optional auto-send for AI assistants and command-line tools
@@ -40,7 +40,7 @@ cd yappatron
 
 ## Key Features
 
-### Cloud STT (OpenAI Realtime)
+### Cloud STT (OpenAI Live Transcribe)
 - **Latest realtime STT model**: Uses `gpt-live-transcribe`
 - **Low-latency deltas**: Streams transcript text while audio is still arriving
 - **Punctuation & capitalization**: Built-in formatting for dictated text
@@ -59,7 +59,7 @@ cd yappatron
 - **Build-gated**: Requires `YAPPATRON_ENABLE_FLUIDAUDIO=1` and macOS 14+ because FluidAudio currently targets macOS 14
 
 ### Swappable Backends
-Switch between OpenAI Realtime, Deepgram, and local STT via the menu bar. API keys are stored in app preferences.
+Switch between OpenAI Live Transcribe, Deepgram, and local STT via the menu bar. API keys are stored in app preferences.
 
 ### Ghost Text Diffing
 - Smooth updates with intelligent backspacing
@@ -118,7 +118,7 @@ swift build
 .build/debug/Yappatron
 ```
 
-Default builds target Monterey and expose OpenAI Realtime and Deepgram. To build the local FluidAudio-backed STT path:
+Default builds target Monterey and expose OpenAI Live Transcribe and Deepgram. To build the local FluidAudio-backed STT path:
 
 ```bash
 YAPPATRON_ENABLE_FLUIDAUDIO=1 swift build
