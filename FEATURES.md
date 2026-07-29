@@ -8,7 +8,7 @@ Yappatron is a voice dictation app for macOS with swappable cloud and local STT 
 
 ## Core Features
 
-### ☁️ Cloud STT — OpenAI Realtime (`gpt-live-transcribe`)
+### ☁️ Cloud STT — OpenAI Live Transcribe (`gpt-live-transcribe`)
 
 Real-time streaming transcription via OpenAI's Realtime API.
 
@@ -135,7 +135,7 @@ Right-click the orb to access:
 - **Configure Push-to-Talk Shortcut...** - Choose the global shortcut to hold while dictating
 - ✓ Press Enter After Speech - Toggle hands-free operation
 - ✓ Dual-Pass Refinement (local mode only) - Toggle enhanced accuracy
-- **STT Backend** submenu - Switch between OpenAI Realtime / Deepgram / Local (Parakeet)
+- **STT Backend** submenu - Switch between OpenAI Live Transcribe / Deepgram / Local (Parakeet)
 - **Set Deepgram API Key...** / **Set OpenAI API Key...** - Configure cloud STT credentials
 - Orb Style Selector - Choose animation style
 - Quit - Exit application
@@ -152,7 +152,7 @@ Right-click the orb to access:
 
 ## Models & Performance
 
-### Cloud: OpenAI Realtime (`gpt-live-transcribe`)
+### Cloud: OpenAI Live Transcribe (`gpt-live-transcribe`)
 - **Latency**: Low-latency streaming transcript deltas
 - **Features**: Punctuation, capitalization, tunable realtime transcription delay
 - **Input**: 24kHz mono PCM over WebSocket
@@ -201,7 +201,7 @@ cd ~/Workspace/yappatron
 - SwiftUI for UI components
 - Pluggable STT backends via `STTProvider` protocol
 - FluidAudio for local ASR (Apache 2.0 license)
-- Native `URLSessionWebSocketTask` for OpenAI Realtime and Deepgram streaming
+- Native `URLSessionWebSocketTask` for the OpenAI Realtime API and Deepgram streaming
 
 **Audio Pipeline:**
 ```
@@ -253,8 +253,8 @@ The model understands complete thoughts:
 
 ## Recent Changes
 
-### OpenAI Realtime STT Backend (updated 2026-07-28)
-- Added OpenAI Realtime as a cloud STT backend
+### OpenAI Live Transcribe STT Backend (updated 2026-07-28)
+- Added OpenAI Live Transcribe through the Realtime API as a cloud STT backend
 - Uses `gpt-live-transcribe` for realtime transcription
 - Resamples Yappatron's 16kHz mic buffers to 24kHz PCM for the Realtime API
 - Added OpenAI API key management via menu bar

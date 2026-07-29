@@ -13,7 +13,7 @@ enum STTBackend: String, CaseIterable {
         switch self {
         case .local: return "Local (Nemotron)"
         case .deepgram: return "Deepgram"
-        case .openAIRealtime: return "OpenAI Realtime"
+        case .openAIRealtime: return "OpenAI Live Transcribe"
         }
     }
 

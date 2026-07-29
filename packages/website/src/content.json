@@ -1,17 +1,17 @@
 {
   "name": "yappatron",
   "tagline": "just yap.",
-  "description": "voice dictation for mac with OpenAI Realtime, local mode, always-on listening, and configurable push-to-talk.",
+  "description": "voice dictation for mac with OpenAI Live Transcribe, local mode, always-on listening, and configurable push-to-talk.",
   "badges": [
     { "label": "macOS", "icon": "apple" },
-    { "label": "openai realtime", "icon": "spark" },
+    { "label": "openai live transcribe", "icon": "spark" },
     { "label": "cloud + local", "icon": "shield" },
     { "label": "free", "icon": "heart" }
   ],
   "features": [
     {
       "title": "instant streaming text",
-      "body": "OpenAI Realtime turns your voice into text as you speak. It feels less like dictation software and more like a live voice keyboard."
+      "body": "OpenAI Live Transcribe turns your voice into text as you speak. It feels less like dictation software and more like a live voice keyboard."
     },
     {
       "title": "built for vibe coding",
@@ -19,7 +19,7 @@
     },
     {
       "title": "modern cloud stt",
-      "body": "OpenAI Realtime with gpt-live-transcribe is the default fast path. Deepgram Nova-3 is still available when you want that backend."
+      "body": "OpenAI Live Transcribe with gpt-live-transcribe is the default fast path. Deepgram Nova-3 is still available when you want that backend."
     },
     {
       "title": "knows who's talking",
@@ -27,7 +27,7 @@
     },
     {
       "title": "local or cloud — your call",
-      "body": "Switch between OpenAI Realtime, Deepgram cloud STT, and fully local Nemotron from the menu bar. Your words, your rules."
+      "body": "Switch between OpenAI Live Transcribe, Deepgram cloud STT, and fully local Nemotron from the menu bar. Your words, your rules."
     }
   ],
   "steps": [
