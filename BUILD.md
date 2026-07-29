@@ -13,7 +13,7 @@ This will:
 3. Install it to `/Applications/Yappatron.app`
 4. Launch the app
 
-## What Changed: The "Going Legit" Approach (Without Paying Apple)
+## Stable Local Signing
 
 ### The Problem
 Running a bare Swift executable from `.build/debug/` meant:
@@ -25,14 +25,14 @@ Running a bare Swift executable from `.build/debug/` meant:
 Create a proper .app bundle with:
 - Stable bundle identifier: `com.yappatron.app`
 - Proper Info.plist with all permission descriptions
-- Ad-hoc code signing (FREE, no Developer Program needed)
+- A stable Apple Development signature when one is available in Keychain
 - Install to `/Applications/` for stable location
 
 ### What You Get
 ✓ Double-clickable .app in Applications folder
 ✓ Permissions persist across rebuilds
 ✓ Proper macOS integration (Dock, Spotlight, etc.)
-✓ **Costs $0** - ad-hoc signing only
+✓ Rebuilds keep the same designated code requirement
 ✗ Can't distribute to others (they'll get security warnings)
 
 ## Manual Build
@@ -53,8 +53,11 @@ When you first launch Yappatron.app, you'll need to:
    - Open System Settings > Privacy & Security > Accessibility
    - Find "Yappatron" in the list
    - Toggle it ON
+   - Yappatron detects the approval and relaunches itself
 
-Permissions will now persist even after rebuilding the app!
+The first stable-signed install may require one fresh approval because it
+replaces the old ad-hoc identity. After that, permissions persist across
+rebuilds signed with the same identity.
 
 ## Rebuilding
 
@@ -63,7 +66,9 @@ Permissions will now persist even after rebuilding the app!
 ./scripts/run-dev.sh
 ```
 
-This rebuilds, reinstalls, and relaunches. Your permissions will carry over because the bundle ID stays the same.
+This builds first, quits the running app, keeps a recoverable backup, replaces
+the bundle at its stable install path, verifies its signature, relaunches it,
+and checks that exactly one process is running.
 
 ## Icon
 
@@ -85,7 +90,7 @@ Yappatron.app/
 │   │   └── Yappatron       # The executable
 │   ├── Resources/
 │   │   └── AppIcon.icns    # App icon
-│   └── _CodeSignature/     # Ad-hoc signature
+│   └── _CodeSignature/     # Stable local development signature
 ```
 
 **Key Info.plist Settings:**
@@ -95,7 +100,8 @@ Yappatron.app/
 - `NSAppleEventsUsageDescription`: Accessibility permission note
 
 **Code Signing:**
-- Ad-hoc signing: `codesign --force --deep --sign - Yappatron.app`
-- No Developer ID certificate needed
-- Works perfectly for personal use
-- Free forever
+- `scripts/build-app.sh` uses `YAPPATRON_SIGNING_IDENTITY` when set.
+- Otherwise it selects the first valid code-signing identity in Keychain.
+- If no identity exists, it falls back to ad-hoc signing with a warning that
+  Accessibility permission may not survive the next binary change.
+- A free Apple Development identity from Xcode is sufficient for local use.

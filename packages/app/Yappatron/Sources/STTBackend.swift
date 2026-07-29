@@ -86,6 +86,12 @@ enum STTBackend: String, CaseIterable {
         case .deepgram, .openAIRealtime: return true
         }
     }
+
+    /// Whether provider-final segments should be accumulated into a longer
+    /// thought before Yappatron presses Enter or emits a webhook payload.
+    var accumulatesFinalSegments: Bool {
+        self == .openAIRealtime
+    }
 }
 
 // MARK: - API Key Storage (UserDefaults)
