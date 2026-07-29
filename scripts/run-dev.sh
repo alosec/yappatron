@@ -49,7 +49,7 @@ rollback_install() {
 
     if [ -n "$BACKUP_PATH" ] && [ -d "$BACKUP_PATH" ] && [ ! -e "$INSTALL_PATH" ]; then
         mv "$BACKUP_PATH" "$INSTALL_PATH"
-        open -a "$INSTALL_PATH" || true
+        open "$INSTALL_PATH" || true
         echo "The previous Yappatron bundle was restored." >&2
     fi
 
@@ -99,7 +99,7 @@ if ! codesign --verify --deep --strict "$INSTALL_PATH"; then
 fi
 
 echo "Launching Yappatron..."
-open -a "$INSTALL_PATH"
+open "$INSTALL_PATH"
 
 for _ in {1..100}; do
     if pgrep -x Yappatron >/dev/null 2>&1; then
@@ -120,6 +120,13 @@ RUNNING_PID="$(pgrep -x Yappatron | head -n 1)"
 PROCESS_COUNT="$(pgrep -x Yappatron | wc -l | tr -d ' ')"
 if [ -z "$RUNNING_PID" ] || [ "$PROCESS_COUNT" != "1" ]; then
     echo "Error: Yappatron did not settle to one running process." >&2
+    rollback_install 1
+fi
+
+RUNNING_EXECUTABLE="$(ps -p "$RUNNING_PID" -o command=)"
+EXPECTED_EXECUTABLE="$INSTALL_PATH/Contents/MacOS/Yappatron"
+if [ "$RUNNING_EXECUTABLE" != "$EXPECTED_EXECUTABLE" ]; then
+    echo "Error: Yappatron launched from an unexpected bundle: $RUNNING_EXECUTABLE" >&2
     rollback_install 1
 fi
 

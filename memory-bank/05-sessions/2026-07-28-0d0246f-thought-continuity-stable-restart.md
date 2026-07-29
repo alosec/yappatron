@@ -3,6 +3,7 @@
 ## Commit
 
 - `0d0246f` — Keep live transcription thoughts together
+- `9d52813` — Verify the installed app launch path
 
 ## What changed
 
@@ -22,6 +23,9 @@
 - Reworked the local installer to build before stopping the active app, retain
   a recoverable backup, verify the installed signature, health-check the
   relaunched process, and restore the previous app on failure or interruption.
+- Changed installer launch/rollback calls to open the exact bundle path instead
+  of using application-name resolution, and made the health check require that
+  the one running process came from `/Applications/Yappatron.app`.
 
 ## Verification
 
@@ -41,6 +45,10 @@
 - Confirmed the previously installed ad-hoc app used a changing
   `cdhash`-based designated requirement with no team identifier, which was the
   source of repeated macOS permission identity churn.
+- The first merged install exposed that the prior process-count-only check
+  could report success without proving which registered copy Launch Services
+  opened. The follow-up commit adds the executable-path assertion before an
+  install can be considered healthy.
 
 The release build retains pre-existing warnings about three unhandled resource
 files and a non-Sendable `TranscriptionEngine` capture. No new build warnings
