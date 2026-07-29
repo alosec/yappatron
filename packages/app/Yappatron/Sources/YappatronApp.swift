@@ -55,6 +55,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     var webhookSessionID = UUID().uuidString
     var webhookSequence = 0
     var lastWebhookStatus = "Idle"
+    var accessibilityPermissionTimer: Timer?
+    var pendingThoughtSubmissionTask: Task<Void, Never>?
+    var pendingWebhookSegments: [String] = []
+    var hasPendingTypedThought = false
+    let thoughtSubmissionGraceNanoseconds: UInt64 = 1_500_000_000
 
     // Settings
     var pressEnterAfterSpeech: Bool {
@@ -149,6 +154,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         // Request accessibility
         if !InputSimulator.hasAccessibilityPermission() {
             _ = InputSimulator.requestAccessibilityPermissionIfNeeded()
+            startAccessibilityPermissionObservation()
         }
 
         setupStatusItem()
@@ -182,10 +188,38 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
 
     nonisolated func applicationWillTerminate(_ notification: Notification) {
         Task { @MainActor in
+            accessibilityPermissionTimer?.invalidate()
+            pendingThoughtSubmissionTask?.cancel()
             focusObservationTimer?.invalidate()
             unregisterInputFocusLockShortcut()
             webhookOutbox.cancelAll()
             engine.cleanup()
+        }
+    }
+
+    func startAccessibilityPermissionObservation() {
+        guard accessibilityPermissionTimer == nil else { return }
+
+        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] timer in
+            guard InputSimulator.hasAccessibilityPermission() else { return }
+            timer.invalidate()
+
+            Task { @MainActor in
+                self?.accessibilityPermissionTimer = nil
+                self?.restartAfterAccessibilityPermission()
+            }
+        }
+
+        accessibilityPermissionTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    func restartAfterAccessibilityPermission() {
+        NSLog("[Yappatron] Accessibility permission granted; relaunching automatically")
+        if !scheduleApplicationRelaunch() {
+            showRelaunchFailureAlert(
+                "Accessibility permission is enabled, but Yappatron could not relaunch itself. Please quit and reopen it once."
+            )
         }
     }
 
@@ -226,6 +260,70 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         }
 
         currentTypedText = ""
+    }
+
+    func finishTranscriptionSegmentTyping() {
+        if !currentTypedText.hasSuffix("\n") {
+            inputSimulator.typeString(" ")
+        }
+        currentTypedText = ""
+        hasPendingTypedThought = true
+    }
+
+    func appendPendingWebhookSegment(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        pendingWebhookSegments.append(trimmed)
+    }
+
+    func cancelPendingThoughtSubmission() {
+        pendingThoughtSubmissionTask?.cancel()
+        pendingThoughtSubmissionTask = nil
+    }
+
+    func handleTranscriptionSegmentBoundary() {
+        if dictationMode == .pushToTalk {
+            if !isPushToTalkHeld {
+                submitPendingThought()
+            }
+            return
+        }
+
+        guard webhookOutputEnabled || pressEnterAfterSpeech else {
+            hasPendingTypedThought = false
+            return
+        }
+
+        cancelPendingThoughtSubmission()
+        pendingThoughtSubmissionTask = Task { [weak self] in
+            guard let self else { return }
+            try? await Task.sleep(nanoseconds: self.thoughtSubmissionGraceNanoseconds)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                self.submitPendingThought()
+            }
+        }
+    }
+
+    func submitPendingThought() {
+        cancelPendingThoughtSubmission()
+
+        if webhookOutputEnabled {
+            let text = pendingWebhookSegments.joined(separator: " ")
+            pendingWebhookSegments = []
+            if !text.isEmpty {
+                sendFinalUtteranceToWebhook(text)
+            }
+            return
+        }
+
+        guard hasPendingTypedThought else { return }
+        hasPendingTypedThought = false
+        if pressEnterAfterSpeech {
+            withTypingDestination(logRejection: true) {
+                inputSimulator.pressEnter()
+            }
+        }
     }
 
     func sendFinalUtteranceToWebhook(_ text: String) {
@@ -378,6 +476,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
 
         engine.onSpeechStart = { [weak self] in
             Task { @MainActor in
+                self?.cancelPendingThoughtSubmission()
                 self?.overlayWindow?.overlayViewModel.status = .speaking
                 self?.overlayWindow?.overlayViewModel.isSpeaking = true
                 self?.updateStatusIcon()
@@ -427,6 +526,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     /// For cloud backends: only types locked append-only text. Interims are display/speech-state only.
     func handlePartialTranscription(_ partial: String) {
         guard !isPaused else { return }
+        cancelPendingThoughtSubmission()
         guard !webhookOutputEnabled else { return }
 
         if STTBackend.current.returnsPunctuatedText {
@@ -464,7 +564,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         if webhookOutputEnabled {
             lockedTextLength = 0
             currentTypedText = ""
-            sendFinalUtteranceToWebhook(text)
+            if STTBackend.current.accumulatesFinalSegments {
+                appendPendingWebhookSegment(text)
+                handleTranscriptionSegmentBoundary()
+            } else {
+                sendFinalUtteranceToWebhook(text)
+            }
             return
         }
 
@@ -484,7 +589,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             // If ENABLED (local only), wait for refinement to complete
             let needsRefinement = enableDualPassRefinement && !STTBackend.current.returnsPunctuatedText
             if !needsRefinement {
-                finishUtteranceTyping()
+                if STTBackend.current.accumulatesFinalSegments {
+                    finishTranscriptionSegmentTyping()
+                    handleTranscriptionSegmentBoundary()
+                } else {
+                    finishUtteranceTyping()
+                }
             }
             // If dual-pass enabled, spacing/enter will be added in handleRefinementComplete()
         }
@@ -611,11 +721,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
 
         menu.addItem(NSMenuItem.separator())
 
-        let enterItem = NSMenuItem(title: "Press Enter After Speech", action: #selector(toggleEnterAction), keyEquivalent: "")
+        let enterItem = NSMenuItem(title: "Press Enter After Thought", action: #selector(toggleEnterAction), keyEquivalent: "")
         enterItem.state = pressEnterAfterSpeech ? .on : .off
         menu.addItem(enterItem)
 
-        let webhookItem = NSMenuItem(title: "Send Final Utterances to Webhook", action: #selector(toggleWebhookOutput), keyEquivalent: "")
+        let webhookItem = NSMenuItem(title: "Send Complete Thoughts to Webhook", action: #selector(toggleWebhookOutput), keyEquivalent: "")
         webhookItem.state = webhookOutputEnabled ? .on : .off
         menu.addItem(webhookItem)
 
@@ -1031,6 +1141,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     func beginPushToTalkCapture() {
         guard dictationMode == .pushToTalk, !isPaused, !isPushToTalkHeld, !isPushToTalkFinishing else { return }
 
+        cancelPendingThoughtSubmission()
         isPushToTalkHeld = true
         engine.startCapture()
         updateOverlayStatus()
@@ -1051,6 +1162,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
 
         try? await Task.sleep(nanoseconds: 120_000_000)
         await engine.finishCurrentUtterance()
+        submitPendingThought()
 
         updateOverlayStatus()
         updateStatusIcon()
@@ -1078,12 +1190,19 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
 
     @objc func toggleEnterAction() {
         pressEnterAfterSpeech.toggle()
+        if !pressEnterAfterSpeech {
+            cancelPendingThoughtSubmission()
+            hasPendingTypedThought = false
+        }
     }
 
     @objc func toggleWebhookOutput() {
+        cancelPendingThoughtSubmission()
         webhookOutputEnabled.toggle()
         currentTypedText = ""
         lockedTextLength = 0
+        pendingWebhookSegments = []
+        hasPendingTypedThought = false
         lastWebhookStatus = webhookOutputEnabled ? "Enabled" : "Idle"
         updateStatusIcon()
     }
@@ -1357,6 +1476,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     private func restartApplication(afterSwitchingTo backend: STTBackend) {
+        if !scheduleApplicationRelaunch() {
+            showManualRestartAlert(for: backend)
+        }
+    }
+
+    @discardableResult
+    private func scheduleApplicationRelaunch() -> Bool {
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/bin/sh")
 
@@ -1370,8 +1496,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             environment["YAPPATRON_RELAUNCH_EXECUTABLE"] = executableURL.path
             task.arguments = ["-c", "sleep 0.6; \"$YAPPATRON_RELAUNCH_EXECUTABLE\" >/dev/null 2>&1 &"]
         } else {
-            showManualRestartAlert(for: backend)
-            return
+            return false
         }
 
         task.environment = environment
@@ -1380,9 +1505,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             try task.run()
             prepareForExit()
             NSApp.terminate(nil)
+            return true
         } catch {
             NSLog("[Yappatron] Failed to schedule relaunch: \(error.localizedDescription)")
-            showManualRestartAlert(for: backend)
+            return false
         }
     }
 
@@ -1390,6 +1516,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         let alert = NSAlert()
         alert.messageText = "Restart Required"
         alert.informativeText = "Switched to \(backend.displayName), but Yappatron could not relaunch itself. Please quit and reopen Yappatron for the change to take effect."
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "OK")
+        alert.runModal()
+    }
+
+    private func showRelaunchFailureAlert(_ message: String) {
+        let alert = NSAlert()
+        alert.messageText = "Relaunch Required"
+        alert.informativeText = message
         alert.alertStyle = .warning
         alert.addButton(withTitle: "OK")
         alert.runModal()
@@ -1465,6 +1600,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     private func prepareForExit() {
+        accessibilityPermissionTimer?.invalidate()
+        accessibilityPermissionTimer = nil
+        pendingThoughtSubmissionTask?.cancel()
+        pendingThoughtSubmissionTask = nil
         focusObservationTimer?.invalidate()
         unregisterInputFocusLockShortcut()
         unregisterPushToTalkInput()
@@ -1518,7 +1657,7 @@ struct SettingsView: View {
             }
 
             Section("Webhook Output") {
-                Toggle("Send Final Utterances", isOn: $webhookOutputEnabled)
+                Toggle("Send Complete Thoughts", isOn: $webhookOutputEnabled)
                 TextField("URL", text: $webhookOutputURL)
                 Text("Default: http://127.0.0.1:3002/input/yappatron")
                     .foregroundStyle(.secondary)

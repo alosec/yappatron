@@ -36,7 +36,8 @@ cd yappatron
 **First launch:**
 1. Grant microphone permission when prompted
 2. Grant accessibility permission in System Settings → Privacy & Security → Accessibility
-3. Start talking—text appears in your focused application
+3. Yappatron relaunches itself after Accessibility becomes active
+4. Start talking—text appears in your focused application
 
 ## Key Features
 
@@ -44,6 +45,7 @@ cd yappatron
 - **Latest realtime STT model**: Uses `gpt-live-transcribe`
 - **Low-latency deltas**: Streams transcript text while audio is still arriving
 - **Punctuation & capitalization**: Built-in formatting for dictated text
+- **Multi-sentence continuity**: Short transcription commits stay in one thought until a longer pause or push-to-talk release
 - **Usage pricing**: $0.017/minute ($1.02/hour), billed by audio duration
 
 ### Cloud STT (Deepgram Nova-3)

@@ -291,6 +291,9 @@ Shipped behavior:
   local silence / explicit utterance finish because `gpt-live-transcribe`
   transcription sessions require manual commits when turn detection is
   null.
+- Treats those provider finals as internal transcript segments. In always-on
+  mode, adjacent segments remain one thought and Enter/webhook submission waits
+  for a second 1.5-second grace period; push-to-talk submits on release.
 - Treats transcript deltas as locked append-only text so the existing
   cloud typing path types live text instead of waiting for final
   completion.
@@ -298,6 +301,10 @@ Shipped behavior:
   entries.
 - Backend changes now auto-restart Yappatron. This is still a restart,
   not true hot-swap.
+- Local builds now use the first stable Keychain code-signing identity instead
+  of a changing ad-hoc cdhash when available. The installer quits, updates,
+  verifies, launches, and health-checks the app; first-time Accessibility
+  approval triggers an automatic relaunch.
 - Rebuilt, installed, and launched `/Applications/Yappatron.app`.
 
 Validation:

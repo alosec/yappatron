@@ -16,6 +16,7 @@ Real-time streaming transcription via OpenAI's Realtime API.
 - **Low-latency transcript deltas**: Text appears while audio is still streaming
 - **Punctuation & capitalization**: Built-in formatting (no dual-pass needed)
 - **24kHz PCM input**: Yappatron resamples mic audio for the Realtime transcription session
+- **Whole-thought submission**: Short finalized segments accumulate across sentence pauses before Enter or webhook delivery
 - **Usage pricing**: $0.017/minute ($1.02/hour), the same rate as the previous `gpt-realtime-whisper`
 
 **Technical Details:**
@@ -23,6 +24,7 @@ Real-time streaming transcription via OpenAI's Realtime API.
 - Realtime transcription session with `type: "transcription"`
 - Model: `gpt-live-transcribe`
 - Minimal transcription delay for latency-sensitive live typing
+- Manual audio commits remain responsive while a second submission grace period keeps adjacent sentences together
 - 24kHz mono PCM audio encoding
 - API key stored in app preferences
 
@@ -133,7 +135,7 @@ Right-click the orb to access:
 - Pause / Resume
 - **Dictation Mode** submenu - Switch between Always On / Push to Talk
 - **Configure Push-to-Talk Shortcut...** - Choose the global shortcut to hold while dictating
-- ✓ Press Enter After Speech - Toggle hands-free operation
+- ✓ Press Enter After Thought - Toggle hands-free operation
 - ✓ Dual-Pass Refinement (local mode only) - Toggle enhanced accuracy
 - **STT Backend** submenu - Switch between OpenAI Live Transcribe / Deepgram / Local (Parakeet)
 - **Set Deepgram API Key...** / **Set OpenAI API Key...** - Configure cloud STT credentials
@@ -257,6 +259,7 @@ The model understands complete thoughts:
 - Added OpenAI Live Transcribe through the Realtime API as a cloud STT backend
 - Uses `gpt-live-transcribe` for realtime transcription
 - Resamples Yappatron's 16kHz mic buffers to 24kHz PCM for the Realtime API
+- Separates internal transcript-segment finals from whole-thought Enter/webhook submission
 - Added OpenAI API key management via menu bar
 
 ### Cloud STT Backend (2026-03-24)
