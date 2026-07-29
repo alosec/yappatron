@@ -13,7 +13,7 @@ This will:
 3. Install it to `/Applications/Yappatron.app`
 4. Launch the app
 
-## Stable Local Signing
+## Safe Local Signing and Restart
 
 ### The Problem
 Running a bare Swift executable from `.build/debug/` meant:
@@ -25,14 +25,15 @@ Running a bare Swift executable from `.build/debug/` meant:
 Create a proper .app bundle with:
 - Stable bundle identifier: `com.yappatron.app`
 - Proper Info.plist with all permission descriptions
-- A stable Apple Development signature when one is available in Keychain
+- A Gatekeeper-accepted signing identity when one is available in Keychain
+- A standard local ad-hoc signature when the Keychain identity is unusable
 - Install to `/Applications/` for stable location
 
 ### What You Get
 ✓ Double-clickable .app in Applications folder
 ✓ Permissions persist across rebuilds
 ✓ Proper macOS integration (Dock, Spotlight, etc.)
-✓ Rebuilds keep the same designated code requirement
+✓ Rebuilds use the certificate identity when Gatekeeper accepts it
 ✗ Can't distribute to others (they'll get security warnings)
 
 ## Manual Build
@@ -55,9 +56,10 @@ When you first launch Yappatron.app, you'll need to:
    - Toggle it ON
    - Yappatron detects the approval and relaunches itself
 
-The first stable-signed install may require one fresh approval because it
-replaces the old ad-hoc identity. After that, permissions persist across
-rebuilds signed with the same identity.
+With a Gatekeeper-accepted certificate, the first install may require one fresh
+approval and later rebuilds can preserve it. The standard ad-hoc fallback uses
+a changing `cdhash`, so macOS may request Accessibility again after a binary
+rebuild.
 
 ## Rebuilding
 
@@ -67,8 +69,10 @@ rebuilds signed with the same identity.
 ```
 
 This builds first, quits the running app, keeps a recoverable backup, replaces
-the bundle at its stable install path, verifies its signature, relaunches it,
-and checks that exactly one process is running.
+the bundle at its stable install path, verifies its signature and architecture,
+registers the exact bundle with Launch Services, launches local ad-hoc builds
+through a user `launchctl` job, and checks that exactly one expected process is
+running.
 
 ## Icon
 
@@ -101,7 +105,12 @@ Yappatron.app/
 
 **Code Signing:**
 - `scripts/build-app.sh` uses `YAPPATRON_SIGNING_IDENTITY` when set.
-- Otherwise it selects the first valid code-signing identity in Keychain.
-- If no identity exists, it falls back to ad-hoc signing with a warning that
-  Accessibility permission may not survive the next binary change.
-- A free Apple Development identity from Xcode is sufficient for local use.
+- Otherwise it tries the first code-signing identity in Keychain.
+- It checks that certificate-signed bundle with Gatekeeper before installation.
+  A revoked or otherwise rejected identity is never launched.
+- If the identity is missing or rejected, the script strips stale rejection
+  metadata from the locally compiled bundle and applies a standard ad-hoc
+  signature. This matches Yappatron's previously working local launch flow,
+  though Accessibility may need approval after future binary rebuilds.
+- The fallback is intended only for this Mac. A current Developer ID identity
+  is required for normal distribution to other Macs.

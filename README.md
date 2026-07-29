@@ -39,6 +39,10 @@ cd yappatron
 3. Yappatron relaunches itself after Accessibility becomes active
 4. Start talking—text appears in your focused application
 
+Local builds reject revoked signing certificates before launch and use the
+standard local ad-hoc signature when no Gatekeeper-accepted identity is
+available.
+
 ## Key Features
 
 ### Cloud STT (OpenAI Live Transcribe)

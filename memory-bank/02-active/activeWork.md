@@ -301,10 +301,12 @@ Shipped behavior:
   entries.
 - Backend changes now auto-restart Yappatron. This is still a restart,
   not true hot-swap.
-- Local builds now use the first stable Keychain code-signing identity instead
-  of a changing ad-hoc cdhash when available. The installer quits, updates,
-  verifies, launches, and health-checks the app; first-time Accessibility
-  approval triggers an automatic relaunch.
+- Local builds try a Keychain code-signing identity, Gatekeeper-check it before
+  launch, and fall back to the previously working standard ad-hoc signature
+  when the identity is missing or rejected. The installer quits, updates,
+  verifies, launches, and health-checks the exact installed app path;
+  first-time Accessibility approval triggers an automatic relaunch. The
+  ad-hoc fallback can still require approval after later binary rebuilds.
 - Rebuilt, installed, and launched `/Applications/Yappatron.app`.
 
 Validation:
