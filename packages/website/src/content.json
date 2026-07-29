@@ -19,7 +19,7 @@
     },
     {
       "title": "modern cloud stt",
-      "body": "OpenAI Realtime with gpt-realtime-whisper is the default fast path. Deepgram Nova-3 is still available when you want that backend."
+      "body": "OpenAI Realtime with gpt-live-transcribe is the default fast path. Deepgram Nova-3 is still available when you want that backend."
     },
     {
       "title": "knows who's talking",

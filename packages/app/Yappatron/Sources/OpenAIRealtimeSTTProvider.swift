@@ -1,11 +1,11 @@
 import Foundation
 import AVFoundation
 
-/// OpenAI Realtime transcription provider using gpt-realtime-whisper.
+/// OpenAI Realtime transcription provider using gpt-live-transcribe.
 /// Yappatron captures 16 kHz Float32 PCM; the Realtime transcription session
 /// expects 24 kHz mono 16-bit little-endian PCM, so buffers are resampled here.
 class OpenAIRealtimeSTTProvider: STTProvider, @unchecked Sendable {
-    private static let transcriptionModel = "gpt-realtime-whisper"
+    private static let transcriptionModel = "gpt-live-transcribe"
     private static let diarizationModel = "gpt-4o-transcribe-diarize"
     private static let inputSampleRate = 24_000.0
     private static let diarizationRequestTimeout: TimeInterval = 8.0
@@ -231,8 +231,8 @@ class OpenAIRealtimeSTTProvider: STTProvider, @unchecked Sendable {
                         ],
                         "transcription": [
                             "model": Self.transcriptionModel,
-                            "language": "en",
-                            "delay": "low"
+                            "languages": ["en"],
+                            "delay": "minimal"
                         ],
                         "turn_detection": NSNull()
                     ]

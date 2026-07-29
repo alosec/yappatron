@@ -1,6 +1,6 @@
 # Yappatron Features
 
-**Current Version:** Swift 1.2 (2026-05-24)
+**Current Version:** Swift 1.2 (2026-07-28)
 
 ## Overview
 
@@ -8,19 +8,21 @@ Yappatron is a voice dictation app for macOS with swappable cloud and local STT 
 
 ## Core Features
 
-### ☁️ Cloud STT — OpenAI Realtime (`gpt-realtime-whisper`)
+### ☁️ Cloud STT — OpenAI Realtime (`gpt-live-transcribe`)
 
 Real-time streaming transcription via OpenAI's Realtime API.
 
-- **Latest realtime STT model**: Uses OpenAI `gpt-realtime-whisper`
+- **Latest realtime STT model**: Uses OpenAI `gpt-live-transcribe`
 - **Low-latency transcript deltas**: Text appears while audio is still streaming
 - **Punctuation & capitalization**: Built-in formatting (no dual-pass needed)
 - **24kHz PCM input**: Yappatron resamples mic audio for the Realtime transcription session
+- **Usage pricing**: $0.017/minute ($1.02/hour), the same rate as the previous `gpt-realtime-whisper`
 
 **Technical Details:**
 - WebSocket streaming to `wss://api.openai.com/v1/realtime`
 - Realtime transcription session with `type: "transcription"`
-- Model: `gpt-realtime-whisper`
+- Model: `gpt-live-transcribe`
+- Minimal transcription delay for latency-sensitive live typing
 - 24kHz mono PCM audio encoding
 - API key stored in app preferences
 
@@ -150,10 +152,11 @@ Right-click the orb to access:
 
 ## Models & Performance
 
-### Cloud: OpenAI Realtime (`gpt-realtime-whisper`)
+### Cloud: OpenAI Realtime (`gpt-live-transcribe`)
 - **Latency**: Low-latency streaming transcript deltas
 - **Features**: Punctuation, capitalization, tunable realtime transcription delay
 - **Input**: 24kHz mono PCM over WebSocket
+- **Cost**: $0.017/minute ($1.02/hour)
 
 ### Cloud: Deepgram Nova-3
 - **Latency**: Sub-300ms
@@ -205,7 +208,7 @@ cd ~/Workspace/yappatron
 Microphone → AVAudioEngine → 16kHz Resample → AudioBufferQueue
     ↓
 STTProvider (swappable backend)
-    ├── OpenAIRealtimeSTTProvider: WebSocket → gpt-realtime-whisper (cloud)
+    ├── OpenAIRealtimeSTTProvider: WebSocket → gpt-live-transcribe (cloud)
     ├── DeepgramSTTProvider: WebSocket → Deepgram Nova-3 (cloud)
     └── LocalSTTProvider: StreamingEouAsrManager → Parakeet EOU 120M (local)
     ↓
@@ -250,9 +253,9 @@ The model understands complete thoughts:
 
 ## Recent Changes
 
-### OpenAI Realtime STT Backend (2026-05-24)
+### OpenAI Realtime STT Backend (updated 2026-07-28)
 - Added OpenAI Realtime as a cloud STT backend
-- Uses `gpt-realtime-whisper` for realtime transcription
+- Uses `gpt-live-transcribe` for realtime transcription
 - Resamples Yappatron's 16kHz mic buffers to 24kHz PCM for the Realtime API
 - Added OpenAI API key management via menu bar
 

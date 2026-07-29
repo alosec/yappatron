@@ -7,7 +7,7 @@ Open-source voice dictation for macOS. Use always-on listening or configurable p
 Yappatron is a voice dictation app that:
 
 - **🎙️ Streams in real-time** — Characters appear as you speak with cloud or local STT
-- **☁️ Cloud STT** — OpenAI Realtime (`gpt-realtime-whisper`) and Deepgram Nova-3
+- **☁️ Cloud STT** — OpenAI Realtime (`gpt-live-transcribe`) and Deepgram Nova-3
 - **🏠 Local STT** — Optional macOS 14+ build mode via Nemotron/Qwen3 (Neural Engine, nothing leaves your machine)
 - **🎨 Beautiful visualizations** — Psychedelic orb animations respond to your voice
 - **⚡ Hands-free operation** — Optional auto-send for AI assistants and command-line tools
@@ -41,9 +41,10 @@ cd yappatron
 ## Key Features
 
 ### Cloud STT (OpenAI Realtime)
-- **Latest realtime STT model**: Uses `gpt-realtime-whisper`
+- **Latest realtime STT model**: Uses `gpt-live-transcribe`
 - **Low-latency deltas**: Streams transcript text while audio is still arriving
 - **Punctuation & capitalization**: Built-in formatting for dictated text
+- **Usage pricing**: $0.017/minute ($1.02/hour), billed by audio duration
 
 ### Cloud STT (Deepgram Nova-3)
 - **Sub-300ms latency**: Near-instant transcription via WebSocket streaming
