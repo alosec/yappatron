@@ -33,6 +33,7 @@ let package = Package(
             name: "Yappatron",
             dependencies: targetDependencies,
             path: "Sources",
+            exclude: ["Resources"],
             swiftSettings: swiftSettings
         ),
         .testTarget(

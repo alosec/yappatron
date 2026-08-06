@@ -41,26 +41,46 @@ fi
 xattr -dr com.apple.quarantine "$APP_BUNDLE" 2>/dev/null || true
 xattr -dr com.apple.provenance "$APP_BUNDLE" 2>/dev/null || true
 
-if [ -z "$SIGNING_IDENTITY" ] && command -v security >/dev/null 2>&1; then
-    SIGNING_IDENTITY="$(
+try_keychain_identity() {
+    local candidate="$1"
+    local gatekeeper_result
+
+    echo "Trying code-signing identity: $candidate"
+    if ! codesign --force --sign "$candidate" "$APP_BUNDLE"; then
+        echo "Warning: code signing failed for that identity; trying the next available identity."
+        return 1
+    fi
+
+    if gatekeeper_result="$(spctl --assess --type execute --verbose=2 "$APP_BUNDLE" 2>&1)"; then
+        return 0
+    fi
+
+    echo "Warning: Gatekeeper rejected that identity:"
+    echo "         $gatekeeper_result"
+    return 1
+}
+
+SIGNED_WITH_KEYCHAIN=0
+if [ -n "$SIGNING_IDENTITY" ]; then
+    if try_keychain_identity "$SIGNING_IDENTITY"; then
+        SIGNED_WITH_KEYCHAIN=1
+    fi
+elif command -v security >/dev/null 2>&1; then
+    while IFS= read -r candidate; do
+        if try_keychain_identity "$candidate"; then
+            SIGNED_WITH_KEYCHAIN=1
+            break
+        fi
+    done < <(
         security find-identity -v -p codesigning 2>/dev/null |
-            awk '$1 ~ /\)$/ { print $2; exit }'
-    )"
+            awk '$1 ~ /^[0-9]+\)$/ && $2 ~ /^[0-9A-Fa-f]{40}$/ { print $2 }'
+    )
 fi
 
-if [ -z "$SIGNING_IDENTITY" ]; then
-    echo "Warning: no code-signing identity found in Keychain."
+if [ "$SIGNED_WITH_KEYCHAIN" != "1" ]; then
+    echo "Warning: no Gatekeeper-accepted code-signing identity is available."
+    echo "         Falling back before launch so macOS does not block the app."
     sign_for_local_use
-else
-    echo "Trying code-signing identity: $SIGNING_IDENTITY"
-    codesign --force --deep --sign "$SIGNING_IDENTITY" "$APP_BUNDLE"
-
-    if ! GATEKEEPER_RESULT="$(spctl --assess --type execute --verbose=2 "$APP_BUNDLE" 2>&1)"; then
-        echo "Warning: Gatekeeper rejected that identity:"
-        echo "         $GATEKEEPER_RESULT"
-        echo "         Falling back before launch so macOS does not block the app."
-        sign_for_local_use
-    fi
 fi
 
 echo "Verifying the signed bundle..."

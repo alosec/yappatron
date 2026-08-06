@@ -105,8 +105,9 @@ Yappatron.app/
 
 **Code Signing:**
 - `scripts/build-app.sh` uses `YAPPATRON_SIGNING_IDENTITY` when set.
-- Otherwise it tries the first code-signing identity in Keychain.
-- It checks that certificate-signed bundle with Gatekeeper before installation.
+- Otherwise it tries each available code-signing identity until one passes
+  Gatekeeper, so a stale revoked certificate cannot hide a newer valid identity.
+- It checks every certificate-signed bundle with Gatekeeper before installation.
   A revoked or otherwise rejected identity is never launched.
 - If the identity is missing or rejected, the script strips stale rejection
   metadata from the locally compiled bundle and applies a standard ad-hoc
@@ -114,3 +115,11 @@ Yappatron.app/
   though Accessibility may need approval after future binary rebuilds.
 - The fallback is intended only for this Mac. A current Developer ID identity
   is required for normal distribution to other Macs.
+
+## Direct distribution
+
+The production path is documented in [RELEASE.md](RELEASE.md). It uses separate
+fail-closed scripts for a clean Developer ID/hardened-runtime build, one exact
+notarization submission, and a later one-shot status reconciliation plus ticket
+stapling. The distribution path never falls back to ad-hoc signing and never
+installs over the running app automatically.
