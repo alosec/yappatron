@@ -69,6 +69,10 @@ final class WebhookContractTests: XCTestCase {
         }
     }
 
+    func testProcessingResponseRemainsRetryableWithTheSameDeliveryID() {
+        XCTAssertTrue(WebhookClient.WebhookError.http(425, #"{"state":"processing"}"#).isTransient)
+    }
+
     func testEmptyTokenFileConfigurationAllowsNonAuthenticatedWebhookTargets() throws {
         XCTAssertNil(try WebhookBearerTokenFile.load(from: "  "))
     }

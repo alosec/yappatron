@@ -20,7 +20,7 @@ final class WebhookClient {
         var isTransient: Bool {
             switch self {
             case .http(let code, _):
-                return code >= 500 || code == 429
+                return code >= 500 || code == 429 || code == 425
             case .invalidURL, .encoding:
                 return false
             }
