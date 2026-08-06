@@ -3,6 +3,7 @@ import Foundation
 struct TranscriptWebhookPayload: Codable {
     let event_type: String
     let event_id: String
+    let deliveryId: String
     let session_id: String
     let source: String
     let channelId: String
@@ -20,8 +21,10 @@ struct TranscriptWebhookPayload: Codable {
         channelId: String = "voice",
         source: String = "yappatron-mac"
     ) {
+        let eventID = UUID().uuidString
         self.event_type = "yappatron.utterance.v1"
-        self.event_id = UUID().uuidString
+        self.event_id = eventID
+        self.deliveryId = eventID
         self.session_id = sessionID
         self.source = source
         self.channelId = channelId

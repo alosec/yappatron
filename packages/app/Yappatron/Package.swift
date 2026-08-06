@@ -34,6 +34,11 @@ let package = Package(
             dependencies: targetDependencies,
             path: "Sources",
             swiftSettings: swiftSettings
+        ),
+        .testTarget(
+            name: "YappatronTests",
+            dependencies: ["Yappatron"],
+            path: "Tests"
         )
     ]
 )

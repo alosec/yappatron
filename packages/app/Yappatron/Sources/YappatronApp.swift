@@ -85,6 +85,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         set { UserDefaults.standard.set(newValue, forKey: "webhookOutputURL") }
     }
 
+    var webhookBearerTokenFile: String {
+        get { UserDefaults.standard.string(forKey: "webhookBearerTokenFile") ?? "" }
+        set { UserDefaults.standard.set(newValue, forKey: "webhookBearerTokenFile") }
+    }
+
     var dictationMode: DictationMode {
         get { DictationMode.current }
         set { DictationMode.current = newValue }
@@ -336,8 +341,18 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             sessionID: webhookSessionID,
             sequence: webhookSequence
         )
+        let bearerToken: String?
+        do {
+            bearerToken = try WebhookBearerTokenFile.load(from: webhookBearerTokenFile)
+        } catch {
+            lastWebhookStatus = "Failed"
+            NSLog("[Yappatron] Webhook Failed: \(error.localizedDescription)")
+            updateStatusIcon()
+            return
+        }
+
         lastWebhookStatus = "Queued"
-        webhookOutbox.enqueue(payload, to: webhookOutputURL)
+        webhookOutbox.enqueue(payload, to: webhookOutputURL, bearerToken: bearerToken)
         updateStatusIcon()
     }
 
@@ -1615,6 +1630,7 @@ struct SettingsView: View {
     @State private var pushToTalkShortcut = HotKeyPreferences.displayString(for: HotKeyPreferences.pushToTalkCombo)
     @AppStorage("webhookOutputEnabled") private var webhookOutputEnabled = false
     @AppStorage("webhookOutputURL") private var webhookOutputURL = ""
+    @AppStorage("webhookBearerTokenFile") private var webhookBearerTokenFile = ""
 
     var body: some View {
         Form {
@@ -1656,7 +1672,8 @@ struct SettingsView: View {
             Section("Webhook Output") {
                 Toggle("Send Complete Thoughts", isOn: $webhookOutputEnabled)
                 TextField("URL", text: $webhookOutputURL)
-                Text("Default: http://127.0.0.1:3002/input/yappatron")
+                TextField("Bearer token file", text: $webhookBearerTokenFile)
+                Text("The token stays in an owner-only file and is reloaded for every delivery.")
                     .foregroundStyle(.secondary)
                     .font(.caption)
             }
