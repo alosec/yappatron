@@ -11,6 +11,7 @@ class DeepgramSTTProvider: STTProvider, @unchecked Sendable {
     private var isConnected = false
     private var receiveTask: Task<Void, Never>?
     private var keepAliveTask: Task<Void, Never>?
+    private let connectionFailureGate = ProviderConnectionFailureGate()
 
     // EOU detection
     private var currentUtterance = ""      // Accumulated is_final text
@@ -37,6 +38,7 @@ class DeepgramSTTProvider: STTProvider, @unchecked Sendable {
     var onFinal: ((String) -> Void)?
     var onLockedTextAdvanced: ((Int) -> Void)?
     var onDiarizedFinal: (([(speakerId: Int, text: String, startSec: Double, endSec: Double)]) -> Void)?
+    var onConnectionFailure: ((Error) -> Void)?
 
     init(apiKey: String) {
         self.apiKey = apiKey
@@ -91,6 +93,7 @@ class DeepgramSTTProvider: STTProvider, @unchecked Sendable {
                          userInfo: [NSLocalizedDescriptionKey: "Failed to connect to Deepgram: \(errorMsg)"])
         }
 
+        connectionFailureGate.reset()
         isConnected = true
         log("DeepgramSTTProvider: WebSocket opened successfully")
 
@@ -100,7 +103,9 @@ class DeepgramSTTProvider: STTProvider, @unchecked Sendable {
     }
 
     func processAudio(_ buffer: AVAudioPCMBuffer) async throws {
-        guard isConnected, let ws = webSocketTask else { return }
+        guard isConnected, let ws = webSocketTask else {
+            throw connectionError("Deepgram connection is unavailable")
+        }
 
         // Convert AVAudioPCMBuffer to Int16 PCM bytes (linear16)
         guard let channelData = buffer.floatChannelData else { return }
@@ -130,7 +135,12 @@ class DeepgramSTTProvider: STTProvider, @unchecked Sendable {
         }
 
         let message = URLSessionWebSocketTask.Message.data(data)
-        try await ws.send(message)
+        do {
+            try await ws.send(message)
+        } catch {
+            reportConnectionFailure(error)
+            throw error
+        }
     }
 
     func finishCurrentUtterance() async throws -> String? {
@@ -218,6 +228,19 @@ class DeepgramSTTProvider: STTProvider, @unchecked Sendable {
         log("DeepgramSTTProvider: Cleaned up")
     }
 
+    private func connectionError(_ message: String) -> NSError {
+        NSError(
+            domain: "DeepgramSTTProvider",
+            code: 4,
+            userInfo: [NSLocalizedDescriptionKey: message]
+        )
+    }
+
+    private func reportConnectionFailure(_ error: Error) {
+        guard connectionFailureGate.report(error, to: onConnectionFailure) else { return }
+        isConnected = false
+    }
+
     // MARK: - WebSocket Receive Loop
 
     private func startReceiving() {
@@ -241,7 +264,7 @@ class DeepgramSTTProvider: STTProvider, @unchecked Sendable {
                 } catch {
                     if !Task.isCancelled {
                         log("DeepgramSTTProvider: Receive error: \(error.localizedDescription)")
-                        self.isConnected = false
+                        self.reportConnectionFailure(error)
                     }
                     break
                 }
@@ -255,7 +278,15 @@ class DeepgramSTTProvider: STTProvider, @unchecked Sendable {
                 try? await Task.sleep(nanoseconds: 8_000_000_000) // 8 seconds
                 guard let self = self, self.isConnected, let ws = self.webSocketTask else { break }
                 let keepAlive = "{\"type\": \"KeepAlive\"}"
-                try? await ws.send(.string(keepAlive))
+                do {
+                    try await ws.send(.string(keepAlive))
+                } catch {
+                    if !Task.isCancelled {
+                        log("DeepgramSTTProvider: KeepAlive failed: \(error.localizedDescription)")
+                        self.reportConnectionFailure(error)
+                    }
+                    break
+                }
             }
         }
     }
@@ -283,6 +314,7 @@ class DeepgramSTTProvider: STTProvider, @unchecked Sendable {
         case "Error":
             let message = json["message"] as? String ?? "Unknown error"
             log("DeepgramSTTProvider: Server error: \(message)")
+            reportConnectionFailure(connectionError("Deepgram server error: \(message)"))
         default:
             log("DeepgramSTTProvider: Unknown message type: \(type)")
         }

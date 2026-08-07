@@ -63,6 +63,7 @@ class LocalSTTProvider: STTProvider {
     var onFinal: ((String) -> Void)?
     var onLockedTextAdvanced: ((Int) -> Void)?
     var onDiarizedFinal: (([(speakerId: Int, text: String, startSec: Double, endSec: Double)]) -> Void)?
+    var onConnectionFailure: ((Error) -> Void)?
 
     /// True between Silero `.speechStart` and `.speechEnd` — only then do we decode.
     private var inSpeech = false
@@ -276,6 +277,7 @@ class LocalSTTProvider: STTProvider {
     var onFinal: ((String) -> Void)?
     var onLockedTextAdvanced: ((Int) -> Void)?
     var onDiarizedFinal: (([(speakerId: Int, text: String, startSec: Double, endSec: Double)]) -> Void)?
+    var onConnectionFailure: ((Error) -> Void)?
 
     func start() async throws {
         throw NSError(

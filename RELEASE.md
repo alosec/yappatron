@@ -27,7 +27,7 @@ Start from a clean, committed source tree. The first release is intentionally Ap
 ```bash
 YAPPATRON_DEVELOPER_IDENTITY='Developer ID Application: TinyFat, Inc. (…)' \
 YAPPATRON_MARKETING_VERSION=1.0.0 \
-YAPPATRON_BUILD_NUMBER=1 \
+YAPPATRON_BUILD_NUMBER=2 \
 YAPPATRON_ARCH=arm64 \
 ./scripts/build-distribution.sh
 ```
@@ -61,7 +61,7 @@ Submitting is an external Apple action. Run only after approval of the exact sou
 ```bash
 YAPPATRON_NOTARY_KEYCHAIN_PROFILE=tinyfat-yappatron-notary \
 ./scripts/submit-notarization.sh \
-  build/distribution/Yappatron-1.0.0-1-macos-arm64
+  build/distribution/Yappatron-1.0.0-2-macos-arm64
 ```
 
 The script hash-checks the frozen archive and durably claims the attempt before contacting Apple. It then submits once, records the Apple receipt, and exits. If the response is lost, the claim blocks a blind duplicate; reconcile Apple’s notarization history instead. It deliberately does not poll or use `notarytool --wait`.
@@ -71,7 +71,7 @@ The script hash-checks the frozen archive and durably claims the attempt before 
 ```bash
 YAPPATRON_NOTARY_KEYCHAIN_PROFILE=tinyfat-yappatron-notary \
 ./scripts/finish-notarization.sh \
-  build/distribution/Yappatron-1.0.0-1-macos-arm64
+  build/distribution/Yappatron-1.0.0-2-macos-arm64
 ```
 
 If Apple reports `In Progress`, the command exits without changing the app. If Apple reports `Accepted`, it staples and validates the ticket, reruns strict signature and Gatekeeper assessment, creates the final ZIP, and records checksums. A rejected result fails closed; inspect Apple's log before deciding whether a new build or resubmission is justified.
@@ -87,6 +87,8 @@ Do not overwrite `/Applications/Yappatron.app` merely because notarization passe
 5. Bundle identifier remains `com.yappatron.app` and architecture matches the Mac.
 6. Exactly one installed Yappatron process launches from `/Applications/Yappatron.app`.
 7. Microphone, Accessibility typing, Screen Recording/system-audio capture, hotkey, menu-bar behavior, cloud transcription, and authenticated Ghost webhook delivery pass.
-8. A second build with an incremented build number installs over the first without another avoidable identity reset.
+8. Deepgram and OpenAI each recover after an injected disconnect and after Mac sleep/wake without showing a false listening state.
+9. Webhook mode displays live partial text plus queued, retrying, sent, or failed delivery state without typing into the focused app.
+10. A later build with an incremented build number installs over this one without another avoidable identity reset.
 
 Every distributed artifact increments `CFBundleVersion`. Keep `CFBundleShortVersionString` stable across small iterations when appropriate.

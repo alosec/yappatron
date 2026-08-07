@@ -17,6 +17,7 @@ class OpenAIRealtimeSTTProvider: STTProvider, @unchecked Sendable {
     private let apiKey: String
     private var isConnected = false
     private var receiveTask: Task<Void, Never>?
+    private let connectionFailureGate = ProviderConnectionFailureGate()
 
     private var currentItemID: String?
     private var itemTranscripts: [String: String] = [:]
@@ -46,6 +47,7 @@ class OpenAIRealtimeSTTProvider: STTProvider, @unchecked Sendable {
     var onFinal: ((String) -> Void)?
     var onLockedTextAdvanced: ((Int) -> Void)?
     var onDiarizedFinal: (([(speakerId: Int, text: String, startSec: Double, endSec: Double)]) -> Void)?
+    var onConnectionFailure: ((Error) -> Void)?
 
     init(apiKey: String) {
         self.apiKey = apiKey
@@ -109,19 +111,27 @@ class OpenAIRealtimeSTTProvider: STTProvider, @unchecked Sendable {
                           userInfo: [NSLocalizedDescriptionKey: "Failed to configure OpenAI Realtime transcription: \(errorMsg)"])
         }
 
+        connectionFailureGate.reset()
         isConnected = true
         log("OpenAIRealtimeSTTProvider: WebSocket opened and transcription session configured")
     }
 
     func processAudio(_ buffer: AVAudioPCMBuffer) async throws {
-        guard isConnected, let ws = webSocketTask else { return }
+        guard isConnected, let ws = webSocketTask else {
+            throw connectionError("OpenAI transcription connection is unavailable")
+        }
 
         let pcmData = resampleToPCM16Data(buffer)
         guard !pcmData.isEmpty else { return }
 
         let base64Audio = pcmData.base64EncodedString()
         let message = "{\"type\":\"input_audio_buffer.append\",\"audio\":\"\(base64Audio)\"}"
-        try await ws.send(.string(message))
+        do {
+            try await ws.send(.string(message))
+        } catch {
+            reportConnectionFailure(error)
+            throw error
+        }
         appendBufferedAudioForDiarization(pcmData)
         hasBufferedAudio = true
         updateLocalCommitState(from: buffer)
@@ -216,6 +226,19 @@ class OpenAIRealtimeSTTProvider: STTProvider, @unchecked Sendable {
         log("OpenAIRealtimeSTTProvider: Cleaned up")
     }
 
+    private func connectionError(_ message: String) -> NSError {
+        NSError(
+            domain: "OpenAIRealtimeSTTProvider",
+            code: 6,
+            userInfo: [NSLocalizedDescriptionKey: message]
+        )
+    }
+
+    private func reportConnectionFailure(_ error: Error) {
+        guard connectionFailureGate.report(error, to: onConnectionFailure) else { return }
+        isConnected = false
+    }
+
     // MARK: - Session Configuration
 
     private func configureTranscriptionSession() async throws {
@@ -290,7 +313,14 @@ class OpenAIRealtimeSTTProvider: STTProvider, @unchecked Sendable {
                           userInfo: [NSLocalizedDescriptionKey: "Failed to encode OpenAI Realtime event"])
         }
 
-        try await ws.send(.string(text))
+        do {
+            try await ws.send(.string(text))
+        } catch {
+            if isConnected {
+                reportConnectionFailure(error)
+            }
+            throw error
+        }
     }
 
     private func commitCurrentBuffer() async throws {
@@ -340,10 +370,12 @@ class OpenAIRealtimeSTTProvider: STTProvider, @unchecked Sendable {
                 } catch {
                     if !Task.isCancelled {
                         log("OpenAIRealtimeSTTProvider: Receive error: \(error.localizedDescription)")
-                        self.isConnected = false
                         self.lastError = error.localizedDescription
                         self.markSessionReady(false)
                         self.completeFinalize()
+                        if self.isConnected {
+                            self.reportConnectionFailure(error)
+                        }
                     }
                     break
                 }

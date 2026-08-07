@@ -32,4 +32,8 @@ protocol STTProvider: AnyObject {
     /// engine can slice audio for embedding-based override.
     /// Providers without diarization leave this nil.
     var onDiarizedFinal: (([(speakerId: Int, text: String, startSec: Double, endSec: Double)]) -> Void)? { get set }
+
+    /// Called once when a live cloud connection becomes unusable after startup.
+    /// The engine owns bounded reconnection so providers never remain silently dead.
+    var onConnectionFailure: ((Error) -> Void)? { get set }
 }

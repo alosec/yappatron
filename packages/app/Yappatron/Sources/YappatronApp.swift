@@ -54,9 +54,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     var lastInputFocusLockShortcutAt = Date.distantPast
     var webhookSessionID = UUID().uuidString
     var webhookSequence = 0
+    var webhookPresentationEventID: String?
     var lastWebhookStatus = "Idle"
     var accessibilityPermissionTimer: Timer?
     var pendingThoughtSubmissionTask: Task<Void, Never>?
+    var webhookPresentationClearTask: Task<Void, Never>?
     var pendingWebhookSegments: [String] = []
     var hasPendingTypedThought = false
     let thoughtSubmissionGraceNanoseconds: UInt64 = 1_500_000_000
@@ -167,6 +169,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         setupHotKeys()
         setupEngineCallbacks()
         observeEngineStatus()
+        observeSystemWake()
         observeHotKeyPreferences()
         startFocusObservation()
 
@@ -195,6 +198,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         Task { @MainActor in
             accessibilityPermissionTimer?.invalidate()
             pendingThoughtSubmissionTask?.cancel()
+            webhookPresentationClearTask?.cancel()
             focusObservationTimer?.invalidate()
             unregisterInputFocusLockShortcut()
             webhookOutbox.cancelAll()
@@ -335,35 +339,89 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
+        webhookPresentationClearTask?.cancel()
+        overlayWindow?.showTranscriptPreview(trimmed)
+        overlayWindow?.showWebhookDeliveryStatus("Preparing webhook…")
+        showOverlay()
+
         webhookSequence += 1
         let payload = TranscriptWebhookPayload(
             text: trimmed,
             sessionID: webhookSessionID,
             sequence: webhookSequence
         )
+        webhookPresentationEventID = payload.event_id
         let bearerToken: String?
         do {
             bearerToken = try WebhookBearerTokenFile.load(from: webhookBearerTokenFile)
         } catch {
             lastWebhookStatus = "Failed"
+            overlayWindow?.showWebhookDeliveryStatus("Webhook failed before sending", isError: true)
+            showOverlay()
+            scheduleWebhookPresentationClear(afterNanoseconds: 6_000_000_000)
             NSLog("[Yappatron] Webhook Failed: \(error.localizedDescription)")
             updateStatusIcon()
             return
         }
 
         lastWebhookStatus = "Queued"
+        overlayWindow?.showWebhookDeliveryStatus("Webhook queued…")
         webhookOutbox.enqueue(payload, to: webhookOutputURL, bearerToken: bearerToken)
         updateStatusIcon()
     }
 
     func handleWebhookEvent(_ event: WebhookDeliveryEvent) {
-        lastWebhookStatus = event.status.rawValue
+        let ownsCurrentPresentation = event.id == webhookPresentationEventID
+        if ownsCurrentPresentation {
+            lastWebhookStatus = event.status.rawValue
+        }
+        if ownsCurrentPresentation {
+            webhookPresentationClearTask?.cancel()
+            overlayWindow?.showTranscriptPreview(event.text)
+
+            switch event.status {
+            case .queued:
+                overlayWindow?.showWebhookDeliveryStatus("Webhook queued…")
+            case .sending:
+                overlayWindow?.showWebhookDeliveryStatus("Sending webhook…")
+            case .retrying:
+                overlayWindow?.showWebhookDeliveryStatus("Webhook retrying…")
+            case .sent:
+                overlayWindow?.showWebhookDeliveryStatus("Webhook sent")
+                scheduleWebhookPresentationClear(afterNanoseconds: 1_500_000_000)
+            case .failed:
+                overlayWindow?.showWebhookDeliveryStatus("Webhook failed", isError: true)
+                scheduleWebhookPresentationClear(afterNanoseconds: 6_000_000_000)
+            }
+            showOverlay()
+        }
+
         if let detail = event.detail {
             NSLog("[Yappatron] Webhook \(event.status.rawValue): \(detail)")
         } else {
             NSLog("[Yappatron] Webhook \(event.status.rawValue)")
         }
         updateStatusIcon()
+    }
+
+    func scheduleWebhookPresentationClear(afterNanoseconds delay: UInt64) {
+        webhookPresentationClearTask?.cancel()
+        let presentationEventID = webhookPresentationEventID
+        webhookPresentationClearTask = Task { [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: delay)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled,
+                  self?.webhookPresentationEventID == presentationEventID else {
+                return
+            }
+            self?.overlayWindow?.orderOut(nil)
+            self?.overlayWindow?.clearTranscriptPresentation()
+            self?.webhookPresentationEventID = nil
+            self?.webhookPresentationClearTask = nil
+        }
     }
 
     private func prepareTypingDestination(logRejection: Bool) -> TypingDestination? {
@@ -508,7 +566,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
                 // Auto-hide after a delay
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
                 if self?.overlayWindow?.overlayViewModel.isSpeaking == false {
-                    self?.overlayWindow?.orderOut(nil)
+                    let hasDeliveryStatus = self?.overlayWindow?.overlayViewModel.webhookDeliveryStatus != nil
+                    self?.overlayWindow?.showTranscriptPreview(nil)
+                    if !hasDeliveryStatus {
+                        self?.overlayWindow?.orderOut(nil)
+                    }
                 }
             }
         }
@@ -521,11 +583,39 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     func observeEngineStatus() {
         engine.$status
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
+            .sink { [weak self] status in
                 self?.updateOverlayStatus()
                 self?.updateStatusIcon()
+
+                switch status {
+                case .reconnecting, .error:
+                    self?.cancelPendingThoughtSubmission()
+                    self?.currentTypedText = ""
+                    self?.lockedTextLength = 0
+                    self?.pendingWebhookSegments = []
+                    self?.webhookPresentationClearTask?.cancel()
+                    self?.webhookPresentationClearTask = nil
+                    self?.webhookPresentationEventID = nil
+                    self?.overlayWindow?.clearTranscriptPresentation()
+                    self?.showOverlay()
+                default:
+                    break
+                }
             }
             .store(in: &cancellables)
+    }
+
+    func observeSystemWake() {
+        let workspaceNotifications = NSWorkspace.shared.notificationCenter
+        Publishers.Merge(
+            workspaceNotifications.publisher(for: NSWorkspace.didWakeNotification),
+            workspaceNotifications.publisher(for: NSWorkspace.sessionDidBecomeActiveNotification)
+        )
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] _ in
+            self?.engine.refreshCloudProviderAfterSystemWake()
+        }
+        .store(in: &cancellables)
     }
 
     func observeHotKeyPreferences() {
@@ -542,7 +632,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     func handlePartialTranscription(_ partial: String) {
         guard !isPaused else { return }
         cancelPendingThoughtSubmission()
-        guard !webhookOutputEnabled else { return }
+
+        if webhookOutputEnabled {
+            webhookPresentationClearTask?.cancel()
+            webhookPresentationEventID = nil
+            overlayWindow?.showWebhookDeliveryStatus(nil)
+            overlayWindow?.showTranscriptPreview(partial)
+            showOverlay()
+            return
+        }
 
         if STTBackend.current.returnsPunctuatedText {
             // Cloud backend: only type is_final segments (lockedTextLength matches).
@@ -579,6 +677,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         if webhookOutputEnabled {
             lockedTextLength = 0
             currentTypedText = ""
+            webhookPresentationClearTask?.cancel()
+            webhookPresentationEventID = nil
+            overlayWindow?.showWebhookDeliveryStatus(nil)
+            overlayWindow?.showTranscriptPreview(text)
+            showOverlay()
             if STTBackend.current.accumulatesFinalSegments {
                 appendPendingWebhookSegment(text)
                 handleTranscriptionSegmentBoundary()
@@ -639,6 +742,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             overlayWindow?.overlayViewModel.status = .initializing
         case .downloadingModels:
             overlayWindow?.overlayViewModel.status = .downloading(0.5) // Indeterminate
+        case .reconnecting:
+            overlayWindow?.overlayViewModel.status = .initializing
         case .ready:
             overlayWindow?.overlayViewModel.status = (isPaused || dictationMode == .pushToTalk) ? .idle : .listening
         case .listening:
@@ -679,6 +784,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         switch engine.status {
         case .initializing: statusText = "⏳ Initializing..."
         case .downloadingModels: statusText = "⬇️ Downloading..."
+        case .reconnecting(let attempt): statusText = "⏳ Reconnecting transcription (attempt \(attempt))..."
         case .ready, .listening:
             if isPaused {
                 statusText = "⏸ Paused"
@@ -928,7 +1034,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         let symbolName: String
 
         switch engine.status {
-        case .initializing, .downloadingModels:
+        case .initializing, .downloadingModels, .reconnecting:
             symbolName = "waveform.badge.ellipsis"
         case .ready, .listening:
             if isPaused {
@@ -1213,11 +1319,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
 
     @objc func toggleWebhookOutput() {
         cancelPendingThoughtSubmission()
+        webhookPresentationClearTask?.cancel()
+        webhookPresentationClearTask = nil
+        webhookPresentationEventID = nil
         webhookOutputEnabled.toggle()
         currentTypedText = ""
         lockedTextLength = 0
         pendingWebhookSegments = []
         hasPendingTypedThought = false
+        overlayWindow?.clearTranscriptPresentation()
         lastWebhookStatus = webhookOutputEnabled ? "Enabled" : "Idle"
         updateStatusIcon()
     }
@@ -1616,6 +1726,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         accessibilityPermissionTimer = nil
         pendingThoughtSubmissionTask?.cancel()
         pendingThoughtSubmissionTask = nil
+        webhookPresentationClearTask?.cancel()
+        webhookPresentationClearTask = nil
         focusObservationTimer?.invalidate()
         unregisterInputFocusLockShortcut()
         unregisterPushToTalkInput()

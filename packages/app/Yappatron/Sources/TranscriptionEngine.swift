@@ -190,6 +190,7 @@ class TranscriptionEngine: ObservableObject {
     enum Status: Equatable {
         case initializing
         case downloadingModels
+        case reconnecting(attempt: Int)
         case ready
         case listening
         case error(String)
@@ -210,6 +211,10 @@ class TranscriptionEngine: ObservableObject {
     // STT provider (local or cloud)
     private var sttProvider: STTProvider?
     private let backend: STTBackend
+    private let providerRecoveryPolicy: ProviderRecoveryPolicy
+    private var providerRecoveryTask: Task<Void, Never>?
+    private var captureRequested = false
+    private var isCleaningUp = false
 
     // Audio capture (pluggable: MicAudioSource, SystemAudioSource, or MixedAudioSource)
     private var audioCaptureSource: AudioCaptureSource?
@@ -255,8 +260,12 @@ class TranscriptionEngine: ObservableObject {
     private var localBargeInPrerollFrames = 0
     private let maxLocalBargeInPrerollFrames = 4_800 // 300ms at 16kHz
 
-    init(backend: STTBackend = .current) {
+    init(
+        backend: STTBackend = .current,
+        providerRecoveryPolicy: ProviderRecoveryPolicy = .production
+    ) {
         self.backend = backend
+        self.providerRecoveryPolicy = providerRecoveryPolicy
         log("TranscriptionEngine initialized (backend: \(backend.rawValue))")
     }
 
@@ -301,20 +310,7 @@ class TranscriptionEngine: ObservableObject {
 
             let provider = createProvider()
 
-            // Wire up provider callbacks
-            provider.onPartial = { [weak self] partial in
-                self?.handlePartialTranscription(partial)
-            }
-            provider.onFinal = { [weak self] final in
-                self?.handleFinalTranscription(final)
-            }
-            provider.onLockedTextAdvanced = { [weak self] lockedLen in
-                // Called on main thread from provider — pass through directly
-                self?.onLockedTextAdvanced?(lockedLen)
-            }
-            provider.onDiarizedFinal = { [weak self] runs in
-                self?.handleDiarizedFinal(runs)
-            }
+            wireProviderCallbacks(provider)
 
             log("Starting STT provider...")
             try await provider.start()
@@ -352,6 +348,118 @@ class TranscriptionEngine: ObservableObject {
             let apiKey = APIKeyStore.get(for: .openAIRealtime) ?? ""
             log("Creating OpenAIRealtimeSTTProvider")
             return OpenAIRealtimeSTTProvider(apiKey: apiKey)
+        }
+    }
+
+    private func wireProviderCallbacks(_ provider: STTProvider) {
+        provider.onPartial = { [weak self] partial in
+            self?.handlePartialTranscription(partial)
+        }
+        provider.onFinal = { [weak self] final in
+            self?.handleFinalTranscription(final)
+        }
+        provider.onLockedTextAdvanced = { [weak self] lockedLen in
+            self?.onLockedTextAdvanced?(lockedLen)
+        }
+        provider.onDiarizedFinal = { [weak self] runs in
+            self?.handleDiarizedFinal(runs)
+        }
+        provider.onConnectionFailure = { [weak self] error in
+            Task { @MainActor [weak self] in
+                self?.scheduleProviderRecovery(after: error)
+            }
+        }
+    }
+
+    @MainActor
+    private func scheduleProviderRecovery(after error: Error) {
+        guard backend != .local,
+              !isCleaningUp,
+              providerRecoveryTask == nil,
+              sttProvider != nil else {
+            return
+        }
+
+        log("Transcription provider disconnected; starting recovery: \(error.localizedDescription)")
+        captureGate.close(invalidateQueuedAudio: true)
+        resetAudioLevel()
+        isSpeaking = false
+        currentPartial = ""
+        pendingDiarizedRuns = nil
+        pendingOverrideTask?.cancel()
+        pendingOverrideTask = nil
+
+        let failedProvider = sttProvider
+        sttProvider = nil
+        failedProvider?.cleanup()
+        status = .reconnecting(attempt: 1)
+
+        providerRecoveryTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+
+            await self.audioBufferQueue.clear()
+            await self.audioChunkBuffer?.clear()
+            await self.streamAudioBuffer.reset()
+            self.didAnchorStreamBuffer = false
+
+            for attempt in 1...self.providerRecoveryPolicy.maximumAttempts {
+                guard !Task.isCancelled, !self.isCleaningUp else { return }
+                guard let delay = self.providerRecoveryPolicy.delayNanoseconds(forAttempt: attempt) else { break }
+
+                self.status = .reconnecting(attempt: attempt)
+                if delay > 0 {
+                    do {
+                        try await Task.sleep(nanoseconds: delay)
+                    } catch {
+                        return
+                    }
+                }
+
+                guard !Task.isCancelled, !self.isCleaningUp else { return }
+                let candidate = self.createProvider()
+                self.wireProviderCallbacks(candidate)
+
+                do {
+                    try await candidate.start()
+                    guard !Task.isCancelled, !self.isCleaningUp else {
+                        candidate.cleanup()
+                        return
+                    }
+
+                    self.sttProvider = candidate
+                    self.providerRecoveryTask = nil
+                    if self.captureRequested {
+                        self.captureGate.open()
+                        self.status = .listening
+                    } else {
+                        self.status = .ready
+                    }
+                    log("Transcription provider recovered on attempt \(attempt)")
+                    return
+                } catch {
+                    candidate.cleanup()
+                    log("Transcription provider recovery attempt \(attempt) failed: \(error.localizedDescription)")
+                }
+            }
+
+            self.providerRecoveryTask = nil
+            self.status = .error("Transcription service unavailable after reconnect attempts")
+            log("Transcription provider recovery exhausted")
+        }
+    }
+
+    /// WebSockets can look open after macOS wakes even though the remote session
+    /// expired while networking was suspended. Refresh proactively so the first
+    /// utterance after time away is not used as the connection probe.
+    func refreshCloudProviderAfterSystemWake() {
+        guard backend != .local else { return }
+        let wakeError = NSError(
+            domain: "TranscriptionEngine",
+            code: 4,
+            userInfo: [NSLocalizedDescriptionKey: "Refreshing transcription after system wake"]
+        )
+        Task { @MainActor [weak self] in
+            self?.scheduleProviderRecovery(after: wakeError)
         }
     }
 
@@ -517,10 +625,15 @@ class TranscriptionEngine: ObservableObject {
     }
 
     func startCapture() {
+        captureRequested = true
+
         switch status {
         case .ready:
             break
         case .listening:
+            return
+        case .reconnecting:
+            log("Capture requested; listening will resume after provider recovery")
             return
         default:
             log("Cannot start listening - status is \(String(describing: self.status))")
@@ -537,11 +650,19 @@ class TranscriptionEngine: ObservableObject {
     }
 
     func stopCapture(releaseAudioSource: Bool = false) {
+        captureRequested = false
+
         // Keep the source warm for normal listen/idle toggles. PTT needs this:
         // a release should stop accepting new audio without tearing down the
         // mic pipeline, so the next press can immediately resume capture.
         captureGate.close(invalidateQueuedAudio: releaseAudioSource)
-        status = .ready
+        if case .reconnecting = status {
+            // Keep the visible state truthful while the provider is unavailable.
+        } else if case .error = status {
+            // Preserve the actionable error instead of claiming readiness.
+        } else {
+            status = .ready
+        }
         resetAudioLevel()
 
         if releaseAudioSource {
@@ -787,8 +908,16 @@ class TranscriptionEngine: ObservableObject {
                             buffersToProcess = [buffer]
                         }
 
+                        guard let provider = self.sttProvider else {
+                            throw NSError(
+                                domain: "TranscriptionEngine",
+                                code: 3,
+                                userInfo: [NSLocalizedDescriptionKey: "Transcription provider is reconnecting"]
+                            )
+                        }
+
                         for candidate in buffersToProcess {
-                            try await self.sttProvider?.processAudio(candidate)
+                            try await provider.processAudio(candidate)
 
                             // Always save audio chunks for optional batch refinement.
                             await self.audioChunkBuffer?.append(candidate)
@@ -798,7 +927,7 @@ class TranscriptionEngine: ObservableObject {
                             if !self.didAnchorStreamBuffer {
                                 self.didAnchorStreamBuffer = true
                                 await self.streamAudioBuffer.anchor()
-                                HybridDiagLog.shared.write("StreamAudioBuffer anchored — first audio sent to Deepgram")
+                                HybridDiagLog.shared.write("StreamAudioBuffer anchored — first audio sent to STT")
                             }
                             await self.streamAudioBuffer.append(candidate)
                         }
@@ -845,6 +974,10 @@ class TranscriptionEngine: ObservableObject {
     }
 
     func cleanup() {
+        isCleaningUp = true
+        captureRequested = false
+        providerRecoveryTask?.cancel()
+        providerRecoveryTask = nil
         stopCapture(releaseAudioSource: true)
         stopAudioProcessing()
         sttProvider?.cleanup()

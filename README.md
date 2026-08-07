@@ -65,7 +65,10 @@ available.
 - **Build-gated**: Requires `YAPPATRON_ENABLE_FLUIDAUDIO=1` and macOS 14+ because FluidAudio currently targets macOS 14
 
 ### Swappable Backends
-Switch between OpenAI Live Transcribe, Deepgram, and local STT via the menu bar. API keys are stored in app preferences.
+Switch between OpenAI Live Transcribe, Deepgram, and local STT via the menu bar. API keys are stored in app preferences. Cloud sessions reconnect with bounded backoff after a dead WebSocket and refresh proactively after Mac sleep or session unlock; the indicator shows reconnecting instead of pretending to transcribe.
+
+### Webhook Output
+Webhook mode keeps the focused app untouched while displaying live partial text in Yappatron’s overlay. The same overlay reports queued, retrying, sent, or failed delivery state for the exact utterance.
 
 ### Ghost Text Diffing
 - Smooth updates with intelligent backspacing

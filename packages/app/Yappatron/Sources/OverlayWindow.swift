@@ -34,6 +34,18 @@ class OverlayWindow: NSWindow {
         let screen = Self.activeScreen()
         let screenFrame = screen.visibleFrame
 
+        if overlayViewModel.showsTranscriptPreview {
+            hasShadow = true
+            let width = min(640, screenFrame.width - 40)
+            let height: CGFloat = overlayViewModel.orbStyle == .bottomLine ? 122 : 188
+            let origin = NSPoint(
+                x: screenFrame.midX - width / 2,
+                y: screenFrame.minY + 18
+            )
+            setFrame(NSRect(x: origin.x, y: origin.y, width: width, height: height), display: true)
+            return
+        }
+
         switch overlayViewModel.orbStyle {
         case .bottomLine:
             hasShadow = false
@@ -47,6 +59,30 @@ class OverlayWindow: NSWindow {
             let origin = NSPoint(x: screenFrame.midX - size.width / 2, y: screenFrame.minY + 80)
             setFrame(NSRect(origin: origin, size: size), display: true)
         }
+    }
+
+    func showTranscriptPreview(_ text: String?) {
+        overlayViewModel.transcriptPreview = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        refreshTranscriptPresentation()
+    }
+
+    func showWebhookDeliveryStatus(_ status: String?, isError: Bool = false) {
+        overlayViewModel.webhookDeliveryStatus = status
+        overlayViewModel.webhookDeliveryFailed = isError
+        refreshTranscriptPresentation()
+    }
+
+    func clearTranscriptPresentation() {
+        overlayViewModel.transcriptPreview = ""
+        overlayViewModel.webhookDeliveryStatus = nil
+        overlayViewModel.webhookDeliveryFailed = false
+        refreshTranscriptPresentation()
+    }
+
+    private func refreshTranscriptPresentation() {
+        overlayViewModel.showsTranscriptPreview = !overlayViewModel.transcriptPreview.isEmpty
+            || overlayViewModel.webhookDeliveryStatus != nil
+        positionAtBottom()
     }
 
     private static func activeScreen() -> NSScreen {
@@ -67,6 +103,10 @@ class OverlayViewModel: ObservableObject {
     @Published var audioLevel = 0.0
     @Published var status: StatusType = .idle
     @Published var orbStyle: OrbStyle = .voronoi
+    @Published var transcriptPreview = ""
+    @Published var showsTranscriptPreview = false
+    @Published var webhookDeliveryStatus: String?
+    @Published var webhookDeliveryFailed = false
 
     enum StatusType: Equatable {
         case idle // Paused or push-to-talk idle
@@ -88,24 +128,62 @@ struct OverlayView: View {
     @ObservedObject var viewModel: OverlayViewModel
 
     var body: some View {
-        Group {
-            switch viewModel.orbStyle {
-            case .voronoi:
-                VoronoiOrbView(colors: orbColors, speed: orbSpeed)
-                    .frame(width: 80, height: 80)
-            case .concentricRings:
-                ConcentricRingsOrbView(colors: orbColors, speed: orbSpeed)
-                    .frame(width: 80, height: 80)
-            case .bottomLine:
-                BottomLineIndicatorView(colors: orbColors, speed: orbSpeed, audioLevel: viewModel.audioLevel)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+        VStack(spacing: 8) {
+            if viewModel.orbStyle != .bottomLine {
+                indicator
+            }
+
+            if !viewModel.transcriptPreview.isEmpty {
+                Text(viewModel.transcriptPreview)
+                    .font(.system(size: 17, weight: .medium, design: .rounded))
+                    .foregroundStyle(.primary)
+                    .lineLimit(3)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 600)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                    .accessibilityLabel("Live transcription")
+                    .accessibilityValue(viewModel.transcriptPreview)
+            }
+
+            if let deliveryStatus = viewModel.webhookDeliveryStatus {
+                Text(deliveryStatus)
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .foregroundColor(viewModel.webhookDeliveryFailed ? .red : .secondary)
+                    .accessibilityLabel("Webhook delivery")
+                    .accessibilityValue(deliveryStatus)
+            }
+
+            if viewModel.orbStyle == .bottomLine {
+                indicator
             }
         }
-        .opacity(orbOpacity)
+        .padding(viewModel.showsTranscriptPreview ? 8 : 0)
         .animation(.easeInOut(duration: 0.3), value: viewModel.isSpeaking)
         .animation(.easeInOut(duration: 0.3), value: viewModel.status)
         .animation(.easeInOut(duration: 0.2), value: viewModel.orbStyle)
         .animation(.easeOut(duration: 0.08), value: viewModel.audioLevel)
+        .animation(.easeInOut(duration: 0.15), value: viewModel.transcriptPreview)
+    }
+
+    @ViewBuilder
+    private var indicator: some View {
+        switch viewModel.orbStyle {
+        case .voronoi:
+            VoronoiOrbView(colors: orbColors, speed: orbSpeed)
+                .frame(width: 80, height: 80)
+                .opacity(orbOpacity)
+        case .concentricRings:
+            ConcentricRingsOrbView(colors: orbColors, speed: orbSpeed)
+                .frame(width: 80, height: 80)
+                .opacity(orbOpacity)
+        case .bottomLine:
+            BottomLineIndicatorView(colors: orbColors, speed: orbSpeed, audioLevel: viewModel.audioLevel)
+                .frame(maxWidth: .infinity)
+                .frame(height: 14)
+                .opacity(orbOpacity)
+        }
     }
 
     // Orb colors based on state
