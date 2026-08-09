@@ -14,6 +14,7 @@ fi
 
 grep -Fq 'launchctl remove "$LOCAL_JOB_LABEL"' "$RUN_DEV"
 grep -Fq 'open -na "$bundle_path"' "$RUN_DEV"
+grep -Fq 'applicationShouldTerminate' "$APP_SOURCE"
 grep -Fq 'ApplicationLifecyclePlan.removeLegacyRelaunchJob' "$APP_SOURCE"
 grep -Fq '/usr/bin/open -na' "$LIFECYCLE_SOURCE"
 
