@@ -31,4 +31,25 @@ final class ReliabilityTests: XCTestCase {
         XCTAssertTrue(gate.report(error) { _ in reports += 1 })
         XCTAssertEqual(reports, 2)
     }
+
+    func testRelaunchUsesLaunchServicesWithoutCreatingKeepAliveCustody() {
+        let command = ApplicationLifecyclePlan.relaunch
+        let script = command.arguments.joined(separator: " ")
+
+        XCTAssertEqual(command.executablePath, "/bin/sh")
+        XCTAssertTrue(script.contains("/usr/bin/open -na"))
+        XCTAssertTrue(script.contains(ApplicationLifecyclePlan.relaunchBundleEnvironmentKey))
+        XCTAssertTrue(script.contains("launchctl remove \(ApplicationLifecyclePlan.legacyRelaunchJobLabel)"))
+        XCTAssertFalse(script.contains("launchctl submit"))
+    }
+
+    func testQuitRemovesTheLegacyKeepAliveJob() {
+        XCTAssertEqual(
+            ApplicationLifecyclePlan.removeLegacyRelaunchJob,
+            ApplicationLifecycleCommand(
+                executablePath: "/bin/launchctl",
+                arguments: ["remove", "com.yappatron.app.local"]
+            )
+        )
+    }
 }

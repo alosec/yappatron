@@ -21,30 +21,28 @@ wait_for_yappatron_to_stop() {
 }
 
 stop_running_yappatron() {
-    if ! pgrep -x Yappatron >/dev/null 2>&1; then
-        return 0
-    fi
+    # Older development installers launched Yappatron through a submitted
+    # launchd job. launchctl inferred KeepAlive for that job, so quitting the
+    # app immediately restarted it. Remove that custody first, even when no
+    # process is currently visible.
+    launchctl remove "$LOCAL_JOB_LABEL" 2>/dev/null || true
 
-    osascript -e 'tell application id "com.yappatron.app" to quit' 2>/dev/null || true
-    if wait_for_yappatron_to_stop; then
+    if ! pgrep -x Yappatron >/dev/null 2>&1; then
         return 0
     fi
 
     pkill -TERM -x Yappatron || true
     wait_for_yappatron_to_stop
-    launchctl remove "$LOCAL_JOB_LABEL" 2>/dev/null || true
 }
 
 launch_yappatron_bundle() {
     local bundle_path="$1"
-    local executable_path="$bundle_path/Contents/MacOS/Yappatron"
 
-    if codesign -dv --verbose=4 "$bundle_path" 2>&1 | grep -q 'Signature=adhoc'; then
-        launchctl remove "$LOCAL_JOB_LABEL" 2>/dev/null || true
-        launchctl submit -l "$LOCAL_JOB_LABEL" -- "$executable_path"
-    else
-        open "$bundle_path"
-    fi
+    # LaunchServices preserves the app bundle identity without creating a
+    # keepalive service. -n also makes relaunches deterministic after an
+    # installer has stopped the previous process.
+    launchctl remove "$LOCAL_JOB_LABEL" 2>/dev/null || true
+    open -na "$bundle_path"
 }
 
 BACKUP_DIR=""
@@ -146,6 +144,11 @@ RUNNING_PID="$(pgrep -x Yappatron | head -n 1)"
 PROCESS_COUNT="$(pgrep -x Yappatron | wc -l | tr -d ' ')"
 if [ -z "$RUNNING_PID" ] || [ "$PROCESS_COUNT" != "1" ]; then
     echo "Error: Yappatron did not settle to one running process." >&2
+    rollback_install 1
+fi
+
+if launchctl print "gui/$(id -u)/$LOCAL_JOB_LABEL" >/dev/null 2>&1; then
+    echo "Error: Yappatron is still owned by the legacy keepalive launchd job." >&2
     rollback_install 1
 fi
 

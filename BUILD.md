@@ -68,11 +68,11 @@ rebuild.
 ./scripts/run-dev.sh
 ```
 
-This builds first, quits the running app, keeps a recoverable backup, replaces
-the bundle at its stable install path, verifies its signature and architecture,
-registers the exact bundle with Launch Services, launches local ad-hoc builds
-through a user `launchctl` job, and checks that exactly one expected process is
-running.
+This builds first, removes any legacy keepalive launch job, stops the running
+app, keeps a recoverable backup, replaces the bundle at its stable install
+path, verifies its signature and architecture, registers the exact bundle with
+Launch Services, launches it as a normal one-shot app process, and checks that
+exactly one expected process is running with no launchd keepalive custody.
 
 ## Icon
 
