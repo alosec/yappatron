@@ -195,6 +195,21 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
 
+    nonisolated func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let approveTermination = {
+            MainActor.assumeIsolated {
+                self.prepareForExit()
+                self.removeLegacyRelaunchJob()
+                return NSApplication.TerminateReply.terminateNow
+            }
+        }
+
+        if Thread.isMainThread {
+            return approveTermination()
+        }
+        return DispatchQueue.main.sync(execute: approveTermination)
+    }
+
     nonisolated func applicationWillTerminate(_ notification: Notification) {
         let finishShutdown = {
             MainActor.assumeIsolated {
@@ -1729,8 +1744,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     @objc func quitAction() {
-        prepareForExit()
-        removeLegacyRelaunchJob()
         NSApp.terminate(nil)
     }
 
