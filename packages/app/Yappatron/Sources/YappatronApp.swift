@@ -61,6 +61,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     var webhookPresentationClearTask: Task<Void, Never>?
     var pendingWebhookSegments: [String] = []
     var hasPendingTypedThought = false
+    private var didPrepareForExit = false
     let thoughtSubmissionGraceNanoseconds: UInt64 = 1_500_000_000
 
     // Settings
@@ -195,14 +196,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     nonisolated func applicationWillTerminate(_ notification: Notification) {
-        Task { @MainActor in
-            accessibilityPermissionTimer?.invalidate()
-            pendingThoughtSubmissionTask?.cancel()
-            webhookPresentationClearTask?.cancel()
-            focusObservationTimer?.invalidate()
-            unregisterInputFocusLockShortcut()
-            webhookOutbox.cancelAll()
-            engine.cleanup()
+        let finishShutdown = {
+            MainActor.assumeIsolated {
+                self.prepareForExit()
+            }
+        }
+
+        if Thread.isMainThread {
+            finishShutdown()
+        } else {
+            DispatchQueue.main.sync(execute: finishShutdown)
         }
     }
 
@@ -767,12 +770,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     @objc func statusItemClicked(_ sender: NSStatusBarButton) {
-        let event = NSApp.currentEvent!
+        guard let event = NSApp.currentEvent else {
+            showMenu()
+            return
+        }
 
         if event.type == .rightMouseUp {
-            showMenu()
-        } else {
             toggleOverlay()
+        } else {
+            showMenu()
         }
     }
 
@@ -1009,9 +1015,21 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
 
         menu.addItem(NSMenuItem(title: "Quit Yappatron", action: #selector(quitAction), keyEquivalent: "q"))
 
+        assignTargets(in: menu)
         self.statusItem.menu = menu
         self.statusItem.button?.performClick(nil)
         self.statusItem.menu = nil
+    }
+
+    private func assignTargets(in menu: NSMenu) {
+        for item in menu.items {
+            if item.action != nil && item.target == nil {
+                item.target = self
+            }
+            if let submenu = item.submenu {
+                assignTargets(in: submenu)
+            }
+        }
     }
 
     func addInputFocusLockMenuItems(to menu: NSMenu) {
@@ -1608,19 +1626,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
 
     @discardableResult
     private func scheduleApplicationRelaunch() -> Bool {
+        let command = ApplicationLifecyclePlan.relaunch
         let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/bin/sh")
+        task.executableURL = URL(fileURLWithPath: command.executablePath)
+        task.arguments = command.arguments
 
         var environment = ProcessInfo.processInfo.environment
-        guard let executableURL = Bundle.main.executableURL else {
-            return false
-        }
-        environment["YAPPATRON_RELAUNCH_EXECUTABLE"] = executableURL.path
-        task.arguments = [
-            "-c",
-            "sleep 0.6; /bin/launchctl remove com.yappatron.app.local >/dev/null 2>&1 || true; /bin/launchctl submit -l com.yappatron.app.local -- \"$YAPPATRON_RELAUNCH_EXECUTABLE\""
-        ]
-
+        environment[ApplicationLifecyclePlan.relaunchBundleEnvironmentKey] = Bundle.main.bundleURL.path
         task.environment = environment
 
         do {
@@ -1718,10 +1730,28 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
 
     @objc func quitAction() {
         prepareForExit()
+        removeLegacyRelaunchJob()
         NSApp.terminate(nil)
     }
 
+    private func removeLegacyRelaunchJob() {
+        let command = ApplicationLifecyclePlan.removeLegacyRelaunchJob
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: command.executablePath)
+        task.arguments = command.arguments
+
+        do {
+            try task.run()
+            task.waitUntilExit()
+        } catch {
+            NSLog("[Yappatron] Legacy relaunch job cleanup skipped: \(error.localizedDescription)")
+        }
+    }
+
     private func prepareForExit() {
+        guard !didPrepareForExit else { return }
+        didPrepareForExit = true
+
         accessibilityPermissionTimer?.invalidate()
         accessibilityPermissionTimer = nil
         pendingThoughtSubmissionTask?.cancel()
@@ -1729,10 +1759,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         webhookPresentationClearTask?.cancel()
         webhookPresentationClearTask = nil
         focusObservationTimer?.invalidate()
+        focusObservationTimer = nil
         unregisterInputFocusLockShortcut()
         unregisterPushToTalkInput()
         webhookOutbox.cancelAll()
-        engine.cleanup()
+        engine?.cleanup()
     }
 }
 
